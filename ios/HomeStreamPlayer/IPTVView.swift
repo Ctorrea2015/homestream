@@ -63,10 +63,15 @@ struct IPTVView: View {
                 get: { playingIndex.map { IPTVPlay(id: $0) } },
                 set: { playingIndex = $0?.id }
             )) { item in
-                // VLC plays the raw channel stream directly — no ffmpeg HLS
-                // segmentation on the Pi (which caused stalls/freezes).
+                // VLC opens the channel's ORIGINAL stream URL directly — no Pi
+                // relay, no Node proxy (which stalled on live streams), no ffmpeg
+                // HLS segmentation. VLC handles buffering/reconnect itself.
                 let ch = item.id >= 0 && item.id < channels.count ? channels[item.id] : nil
-                if let u = URL(string: "\(settings.serverURL)/api/iptv/m3u/play?raw=1&index=\(item.id)") {
+                if let raw = ch?.url, let u = URL(string: raw) {
+                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV")
+                        .ignoresSafeArea()
+                } else if let u = URL(string: "\(settings.serverURL)/api/iptv/m3u/play?raw=1&index=\(item.id)") {
+                    // Fallback to the Pi proxy only if the channel has no direct URL.
                     IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV")
                         .ignoresSafeArea()
                 }
