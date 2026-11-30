@@ -47,31 +47,103 @@ struct IPTVVLCPlayer: UIViewRepresentable {
     }
 }
 
-/// Full-screen IPTV player with VLC + minimal controls (close / play-pause).
+/// IPTV detail screen: embedded VLC player on top, LIVE status + title +
+/// description + EPG schedule below — like a native TV guide player.
 struct IPTVVLCPlayerView: View {
     let url: URL
     let title: String
+    let channelURL: String?       // raw channel URL, for EPG lookup
+    let settings: Settings
     @Environment(\.dismiss) private var dismiss
     @State private var isPaused = false
+    @State private var epg: API.Epg?
+
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            IPTVVLCPlayer(url: url, isPaused: $isPaused).ignoresSafeArea()
-            VStack {
-                HStack {
-                    Button { dismiss() } label: { Image(systemName: "xmark").font(.title3) }
-                    Spacer()
-                    Text(title).font(.headline).lineLimit(1)
-                    Spacer()
-                    Button { isPaused.toggle() } label: {
-                        Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.title3)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                // Embedded player with overlay controls, like the reference.
+                ZStack(alignment: .top) {
+                    IPTVVLCPlayer(url: url, isPaused: $isPaused)
+                        .frame(height: 260)
+                    VStack {
+                        HStack(spacing: 12) {
+                            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title3) }
+                            Spacer()
+                            Button { isPaused.toggle() } label: {
+                                Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.title2)
+                            }
+                        }
+                        .padding(10)
+                        .background(Capsule().fill(.black.opacity(0.35)))
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            HStack(spacing: 22) {
+                                Button { seekVLC(-15) } label: { Image(systemName: "gobackward.15").font(.title2) }
+                                Button { isPaused.toggle() } label: {
+                                    Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.system(size: 30))
+                                }
+                                Button { seekVLC(15) } label: { Image(systemName: "goforward.15").font(.title2) }
+                            }
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .background(Capsule().fill(.black.opacity(0.35)))
+                        }
+                        .padding(.horizontal)
+                    }
+                    .padding(12)
+                    .foregroundStyle(.white)
+                }
+                .frame(height: 260)
+                .clipped()
+
+                // LIVE status + time + title
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Text("● LIVE").font(.caption2.bold()).foregroundStyle(.red)
+                        if let now = epg?.now, let s = now.s {
+                            Text("· \(timeLabel(s)) – \(now.e.map { timeLabel($0) } ?? "")").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(nowTitle).font(.title3).bold()
+                    if let desc = epg?.now?.desc, !desc.isEmpty {
+                        Text(desc).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                    }
+
+                    // Schedule
+                    if let next = epg?.next, !next.isEmpty {
+                        Divider().padding(.vertical, 8)
+                        Text("Schedule").font(.headline)
+                        ForEach(next, id: \.self) { p in
+                            HStack(alignment: .top, spacing: 12) {
+                                Text(p.s.map { timeLabel($0) } ?? "—").font(.caption).foregroundStyle(.secondary).frame(width: 48)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.name).font(.subheadline).lineLimit(2)
+                                    if !p.desc.isEmpty { Text(p.desc).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 4)
+                        }
                     }
                 }
-                .foregroundStyle(.white)
                 .padding()
-                .background(LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
-                Spacer()
             }
         }
+        .background(Color.black.ignoresSafeArea())
+        .task { epg = await API(base: settings.base).epg(channelURL: channelURL) }
+    }
+
+    private var nowTitle: String {
+        epg?.now?.name ?? title
+    }
+    private func timeLabel(_ ms: Double) -> String {
+        let d = Date(timeIntervalSince1970: ms / 1000)
+        let f = DateFormatter(); f.dateFormat = "h:mm a"
+        return f.string(from: d)
+    }
+    private func seekVLC(_ seconds: Double) {
+        // VLC seek by seconds via Notification would need a coordinator hook;
+        // omitted here — play/pause is the primary control.
     }
 }

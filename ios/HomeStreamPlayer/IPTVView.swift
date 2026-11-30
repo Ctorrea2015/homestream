@@ -68,11 +68,11 @@ struct IPTVView: View {
                 // HLS segmentation. VLC handles buffering/reconnect itself.
                 let ch = item.id >= 0 && item.id < channels.count ? channels[item.id] : nil
                 if let raw = ch?.url, let u = URL(string: raw) {
-                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV")
+                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV", channelURL: raw, settings: settings)
                         .ignoresSafeArea()
                 } else if let u = URL(string: "\(settings.serverURL)/api/iptv/m3u/play?raw=1&index=\(item.id)") {
                     // Fallback to the Pi proxy only if the channel has no direct URL.
-                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV")
+                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV", channelURL: nil, settings: settings)
                         .ignoresSafeArea()
                 }
             }

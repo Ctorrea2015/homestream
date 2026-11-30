@@ -110,6 +110,27 @@ struct API {
         return Stream(title: r.title ?? "Auto", url: u, behaviorHints: nil)
     }
 
+    struct Programme: Decodable, Hashable {
+        let s: Double?
+        let e: Double?
+        let t: String?
+        let i: String?
+        var name: String { t ?? "Untitled" }
+        var desc: String { i ?? "" }
+    }
+    struct Epg: Decodable {
+        let now: Programme?
+        let next: [Programme]?
+    }
+    func epg(channelURL: String?) async -> Epg? {
+        var comps = URLComponents(url: base.appendingPathComponent("/api/tv/epg"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = channelURL.map { [URLQueryItem(name: "u", value: $0)] }
+        guard let u = comps.url,
+              let (data, res) = try? await URLSession.shared.data(from: u),
+              (res as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(Epg.self, from: data)
+    }
+
     /// Full ranked source list for manual pick.
     func streams(type: String, id: String) async throws -> [Stream] {
         let d = try await get("/stremio/stream/\(type)/\(id).json")
