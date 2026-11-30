@@ -34,6 +34,8 @@ function startSegmenter(index, url, ffmpeg) {
   // cut into segments, rolling playlist.
   const args = [
     "-hide_banner", "-loglevel", "error", "-re",
+    // Reconnect on transient network drops (flaky provider streams)
+    "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
     "-i", url,
     "-c", "copy", "-f", "hls",
     "-hls_time", String(SEG_SEC),
@@ -43,11 +45,10 @@ function startSegmenter(index, url, ffmpeg) {
     path.join(dir, "index.m3u8"),
   ];
   const proc = spawn(ffmpeg, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
-  // Capture ffmpeg errors — it usually dies on a bad/unreachable provider URL,
-  // and silent failures made channels show a black screen with no clue why.
+  // Capture ffmpeg errors — silent failures made channels show a black screen.
   let errBuf = "";
   proc.stderr?.on("data", (d) => { errBuf = (errBuf + d.toString()).slice(-2000); });
-  const entry = { dir, proc, at: Date.now(), err: () => errBuf };
+  const entry = { dir, proc, at: Date.now(), lastSegAt: Date.now(), err: () => errBuf };
   running.set(index, entry);
   proc.on("exit", (code) => {
     if (running.get(index) === entry) {
@@ -108,17 +109,15 @@ async function hlsHandler(request) {
   if (!ch?.url) return NextResponse.json({ error: "Channel not found" }, { status: 404 });
 
   let e = running.get(index);
-  const stalled = e && Date.now() - (e.lastSegAt || e.at) > 12_000;
-  if (!e || e.proc.exitCode !== null || stalled) {
-    // A segmenter that hasn't written a new segment in 12s is stuck (dead
-    // provider URL / ffmpeg blocked). Kill it and restart cleanly. Otherwise
-    // players wait forever on a playlist that never appears -> black screen.
-    if (e) { try { e.proc.kill(); } catch {} running.delete(index); }
+  // Only start/restart when ffmpeg has actually exited. A segmenter that is
+  // still running but slow (long keyframe gaps) must NOT be killed — restarting
+  // resets the playlist to seg00000 and AVPlayer loses its place -> freeze.
+  if (!e || e.proc.exitCode !== null) {
     const found = await findFfmpeg();
     const ffmpeg = typeof found === "string" ? found : found?.ffmpeg;
     if (!ffmpeg) return NextResponse.json({ error: "ffmpeg not available for HLS segmentation" }, { status: 502 });
     e = startSegmenter(index, ch.url, ffmpeg);
-    console.log(`[hls] index=${index} ${stalled ? "restarted stalled segmenter" : "started segmenter"}`);
+    console.log(`[hls] index=${index} started segmenter`);
   }
 
   e.at = Date.now(); // a viewer is here — refresh idle timer
