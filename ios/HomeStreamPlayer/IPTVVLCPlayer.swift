@@ -49,6 +49,7 @@ struct IPTVVLCPlayer: UIViewRepresentable {
 
 /// IPTV detail screen: embedded VLC player on top, LIVE status + title +
 /// description + EPG schedule below — like a native TV guide player.
+/// (Rebuild marker: 2026-11-30)
 struct IPTVVLCPlayerView: View {
     let url: URL
     let title: String
