@@ -108,19 +108,30 @@ async function hlsHandler(request) {
   if (!ch?.url) return NextResponse.json({ error: "Channel not found" }, { status: 404 });
 
   let e = running.get(index);
-  if (!e || e.proc.exitCode !== null) {
+  const stalled = e && Date.now() - (e.lastSegAt || e.at) > 12_000;
+  if (!e || e.proc.exitCode !== null || stalled) {
+    // A segmenter that hasn't written a new segment in 12s is stuck (dead
+    // provider URL / ffmpeg blocked). Kill it and restart cleanly. Otherwise
+    // players wait forever on a playlist that never appears -> black screen.
+    if (e) { try { e.proc.kill(); } catch {} running.delete(index); }
     const found = await findFfmpeg();
     const ffmpeg = typeof found === "string" ? found : found?.ffmpeg;
     if (!ffmpeg) return NextResponse.json({ error: "ffmpeg not available for HLS segmentation" }, { status: 502 });
     e = startSegmenter(index, ch.url, ffmpeg);
+    console.log(`[hls] index=${index} ${stalled ? "restarted stalled segmenter" : "started segmenter"}`);
   }
 
   e.at = Date.now(); // a viewer is here — refresh idle timer
-  // Wait briefly for the first segments to be written.
-  for (let i = 0; i < 30; i++) {
+  // Wait briefly for the first segments to be written (8s, then fail fast).
+  for (let i = 0; i < 16; i++) {
     try {
       const list = await fs.readFile(path.join(e.dir, "index.m3u8"), "utf8");
       if (/#EXTINF/.test(list)) {
+        // Track progress so a stalled segmenter (running but no new segments)
+        // can be detected and restarted on the next request.
+        const segs = list.split(/\r?\n/).filter((l) => /^seg\d+\.ts$/.test(l.trim()));
+        const top = segs.length ? Number(/seg(\d+)/.exec(segs[segs.length - 1].trim())?.[1] || 0) : 0;
+        if (top > (e.lastSeg || 0)) { e.lastSeg = top; e.lastSegAt = Date.now(); }
         // Rewrite absolute/relative segment lines → our own endpoint.
         // ffmpeg's TARGETDURATION can be smaller than a real segment (keyframe
         // gaps make segments vary, e.g. 5.1s > declared 5s). AVPlayer rejects
@@ -143,5 +154,6 @@ async function hlsHandler(request) {
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
   }
-  return NextResponse.json({ error: "Stream not ready yet" }, { status: 504 });
+  console.error(`[hls] index=${index} stream not ready after 8s — ffmpeg: ${(e.err?.() || "").slice(-200)}`);
+  return NextResponse.json({ error: "Stream not ready — provider may be down" }, { status: 504 });
 }
