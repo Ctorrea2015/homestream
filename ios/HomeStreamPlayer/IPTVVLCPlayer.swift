@@ -58,8 +58,10 @@ struct IPTVVLCPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isPaused = false
     @State private var epg: API.Epg?
+    @State private var fullscreen = false
 
     var body: some View {
+        ZStack {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // Embedded player with overlay controls, like the reference.
@@ -72,6 +74,9 @@ struct IPTVVLCPlayerView: View {
                             Spacer()
                             Button { isPaused.toggle() } label: {
                                 Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.title2)
+                            }
+                            Button { withAnimation { fullscreen = true } } label: {
+                                Image(systemName: "arrow.expand.rectangle").font(.title3)
                             }
                         }
                         .padding(10)
@@ -133,6 +138,31 @@ struct IPTVVLCPlayerView: View {
         }
         .background(Color.black.ignoresSafeArea())
         .task { epg = await API(base: settings.base).epg(channelURL: channelURL) }
+
+        // Fullscreen overlay — same player, expanded to fill the screen.
+        if fullscreen {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                IPTVVLCPlayer(url: url, isPaused: $isPaused).ignoresSafeArea()
+                VStack {
+                    HStack {
+                        Button { withAnimation { fullscreen = false } } label: {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left").font(.title3)
+                        }
+                        Spacer()
+                        Text(title).font(.headline).lineLimit(1)
+                        Spacer()
+                        Button { isPaused.toggle() } label: {
+                            Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.title3)
+                        }
+                    }
+                    .foregroundStyle(.white).padding()
+                    .background(LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom))
+                    Spacer()
+                }
+            }
+        }
+        }
     }
 
     private var nowTitle: String {
