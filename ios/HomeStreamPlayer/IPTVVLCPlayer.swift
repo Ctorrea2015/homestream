@@ -69,33 +69,30 @@ struct IPTVVLCPlayerView: View {
                     IPTVVLCPlayer(url: url, isPaused: $isPaused)
                         .frame(height: 260)
                     VStack {
-                        HStack(spacing: 12) {
-                            Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title3) }
-                            Spacer()
-                            Button { isPaused.toggle() } label: {
-                                Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.title2)
+                        HStack(spacing: 10) {
+                            Button { dismiss() } label: {
+                                Image(systemName: "chevron.down").font(.title3)
+                                    .padding(8).background(.black.opacity(0.5), in: Circle())
                             }
+                            Spacer()
                             Button { withAnimation { fullscreen = true } } label: {
-                                Image(systemName: "arrow.expand.rectangle").font(.title3)
+                                Label("Full", systemImage: "arrow.expand.rectangle")
+                                    .font(.subheadline.bold())
+                                    .padding(.horizontal, 10).padding(.vertical, 7)
+                                    .background(.black.opacity(0.6), in: Capsule())
                             }
                         }
-                        .padding(10)
-                        .background(Capsule().fill(.black.opacity(0.35)))
                         Spacer()
-                        HStack {
-                            Spacer()
-                            HStack(spacing: 22) {
-                                Button { seekVLC(-15) } label: { Image(systemName: "gobackward.15").font(.title2) }
-                                Button { isPaused.toggle() } label: {
-                                    Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.system(size: 30))
-                                }
-                                Button { seekVLC(15) } label: { Image(systemName: "goforward.15").font(.title2) }
+                        HStack(spacing: 22) {
+                            Button { seekVLC(-15) } label: { Image(systemName: "gobackward.15").font(.title2) }
+                            Button { isPaused.toggle() } label: {
+                                Image(systemName: isPaused ? "play.fill" : "pause.fill").font(.system(size: 30))
                             }
-                            .foregroundStyle(.white)
-                            .padding(10)
-                            .background(Capsule().fill(.black.opacity(0.35)))
+                            Button { seekVLC(15) } label: { Image(systemName: "goforward.15").font(.title2) }
                         }
-                        .padding(.horizontal)
+                        .foregroundStyle(.white)
+                        .padding(10)
+                        .background(.black.opacity(0.5), in: Capsule())
                     }
                     .padding(12)
                     .foregroundStyle(.white)
