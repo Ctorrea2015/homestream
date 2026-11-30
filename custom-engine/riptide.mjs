@@ -305,7 +305,45 @@ const qbb = {
     const files = await this.detail(t.info_hash);
     const f = files.files[idx];
     if (!f) throw new Error("no such file index");
-    return path.join(files.output_folder || "", f.name);
+    const base = files.output_folder || "";
+    const direct = path.join(base, f.name);
+    // qB's save_path may not include the torrent's root folder, so the direct
+    // join can point at a non-existent file -> serveFile 404 -> black screen.
+    // Verify it exists; if not, ask qB for content_path (which DOES include the
+    // root folder) and try again.
+    try {
+      if ((await fs.stat(direct)).isFile()) return direct;
+    } catch {}
+    const info = await qbFind(t.info_hash).catch(() => null);
+    const content = info?.content_path || "";
+    if (content) {
+      // content_path is often the file itself for single-file torrents, or
+      // the root folder for multi-file ones.
+      const candidates = [
+        content,
+        path.join(content, f.name),
+        path.join(content, path.basename(f.name)),
+      ];
+      for (const c of candidates) {
+        try { if ((await fs.stat(c)).isFile()) return c; } catch {}
+      }
+    }
+    // Last resort: walk the save folder for a file with a matching base name.
+    const wanted = path.basename(f.name).toLowerCase();
+    async function walk(dir, depth) {
+      if (depth > 3) return null;
+      let entries = [];
+      try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return null; }
+      for (const e of entries) {
+        const p = path.join(dir, e.name);
+        if (e.isFile() && e.name.toLowerCase() === wanted) return p;
+        if (e.isDirectory()) { const r = await walk(p, depth + 1); if (r) return r; }
+      }
+      return null;
+    }
+    const found = base ? await walk(base, 0) : null;
+    if (found) return found;
+    return direct; // let serveFile report 404 if truly missing
   },
 };
 
