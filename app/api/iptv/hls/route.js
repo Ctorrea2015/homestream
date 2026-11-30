@@ -42,10 +42,19 @@ function startSegmenter(index, url, ffmpeg) {
     "-hls_segment_filename", path.join(dir, "seg%05d.ts"),
     path.join(dir, "index.m3u8"),
   ];
-  const proc = spawn(ffmpeg, args, { stdio: "ignore", windowsHide: true });
-  const entry = { dir, proc, at: Date.now() };
+  const proc = spawn(ffmpeg, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+  // Capture ffmpeg errors — it usually dies on a bad/unreachable provider URL,
+  // and silent failures made channels show a black screen with no clue why.
+  let errBuf = "";
+  proc.stderr?.on("data", (d) => { errBuf = (errBuf + d.toString()).slice(-2000); });
+  const entry = { dir, proc, at: Date.now(), err: () => errBuf };
   running.set(index, entry);
-  proc.on("exit", () => { if (running.get(index) === entry) running.delete(index); });
+  proc.on("exit", (code) => {
+    if (running.get(index) === entry) {
+      console.error(`[hls] ffmpeg index=${index} exited code=${code}: ${errBuf.slice(-300)}`);
+      running.delete(index);
+    }
+  });
   // Idle cap: kill only if NO viewer has fetched the playlist recently. The
   // playlist handler below refreshes entry.at on every request, so an active
   // 6+ hour stream stays alive; an abandoned one is reclaimed after 10 min.
@@ -83,7 +92,14 @@ async function hlsHandler(request) {
     const e = running.get(index);
     if (!e) return NextResponse.json({ error: "No active stream" }, { status: 404 });
     try {
-      const buf = await fs.readFile(path.join(e.dir, seg));
+      // ffmpeg may not have written this segment yet when the player asks for
+      // it — wait up to ~3s instead of instantly 404 (which caused black screen).
+      let buf = null;
+      for (let i = 0; i < 12; i++) {
+        try { buf = await fs.readFile(path.join(e.dir, seg)); break; } catch {}
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (!buf) return NextResponse.json({ error: "Segment not ready" }, { status: 404 });
       return new Response(buf, { headers: { "Content-Type": "video/mp2t", "Cache-Control": "no-store" } });
     } catch { return NextResponse.json({ error: "Segment not ready" }, { status: 404 }); }
   }
@@ -106,12 +122,23 @@ async function hlsHandler(request) {
       const list = await fs.readFile(path.join(e.dir, "index.m3u8"), "utf8");
       if (/#EXTINF/.test(list)) {
         // Rewrite absolute/relative segment lines → our own endpoint.
-        const rewritten = list.split(/\r?\n/).map((line) => {
+        // ffmpeg's TARGETDURATION can be smaller than a real segment (keyframe
+        // gaps make segments vary, e.g. 5.1s > declared 5s). AVPlayer rejects
+        // such streams -> black screen. Recompute from the actual durations.
+        let rewrittenLines = list.split(/\r?\n/).map((line) => {
           const t = line.trim();
           if (!t || t.startsWith("#")) return t;
           return `${self}/api/iptv/hls?index=${index}&seg=${encodeURIComponent(path.basename(t.replace(/^.*\//, "")))}`;
-        }).join("\n");
-        return new Response(rewritten, { headers: { "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store" } });
+        });
+        const durNums = rewrittenLines
+          .filter((l) => /^#EXTINF:/.test(l))
+          .map((l) => parseFloat(l.slice(8)) || 0);
+        if (durNums.length) {
+          const maxDur = Math.ceil(Math.max(...durNums));
+          rewrittenLines = rewrittenLines.map((l) =>
+            /^#EXT-X-TARGETDURATION:/.test(l) ? `#EXT-X-TARGETDURATION:${maxDur}` : l);
+        }
+        return new Response(rewrittenLines.join("\n"), { headers: { "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store" } });
       }
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
