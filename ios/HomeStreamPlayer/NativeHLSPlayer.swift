@@ -11,8 +11,10 @@ struct NativeHLSPlayer: UIViewControllerRepresentable {
         let player = AVPlayer(url: url)
         player.allowsExternalPlayback = true          // AirPlay
         vc.player = player
+        vc.exitsFullScreenWhenPlaybackEnds = false    // live TV: a brief stall
+                                                       // must NOT dismiss the player
+                                                       // (AVPlayer treats HLS gaps as "ended")
         vc.allowsPictureInPicturePlayback = true
-        vc.exitsFullScreenWhenPlaybackEnds = true
         player.play()
         return vc
     }
