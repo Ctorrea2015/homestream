@@ -84,7 +84,8 @@ async function serveFromQb(q, rangeHeader) {
 /** Negative cache: a hash whose rqbit engine failed twice in a row is skipped
  * for 90s, so a player's 5-10s retry storm can't hammer a wedged daemon while
  * the watchdog prepares a restart. ONE failure never skips rqbit — a transient
- * timeout must not hand playback to qB, which is now only the fallback. */
+ * timeout must not hand playback to qB, which is now only the fallback.
+ * Riptide is exempt — it's always tried first (Doctor self-heals it). */
 function rqFail(name = "rqbit") {
   const g = globalThis;
   if (!g.__hsRqFail) g.__hsRqFail = new Map();
@@ -144,7 +145,10 @@ export async function GET(request) {
     const fails = rqFail(eng.name);
     const failEntry = fails.get(infoHash);
     const cooling = failEntry && failEntry.count >= 2 && Date.now() - failEntry.at < RQ_FAIL_TTL;
-    if (cooling && !eng.forced) {
+    // Riptide is NEVER skipped: it's the user's custom primary engine and the
+    // Doctor self-heals it every 5 min, so benching it only hands plays to qB.
+    // Stock rqbit keeps the cooldown as a safety net for a wedged daemon.
+    if (cooling && !eng.forced && eng.name !== "Riptide") {
       console.log(`[stream] ${eng.name} cooling down after ${failEntry.count} failures — trying next engine`);
       continue;
     }
