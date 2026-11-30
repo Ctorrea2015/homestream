@@ -63,8 +63,12 @@ struct IPTVView: View {
                 get: { playingIndex.map { IPTVPlay(id: $0) } },
                 set: { playingIndex = $0?.id }
             )) { item in
-                if let u = URL(string: "\(settings.serverURL)/api/iptv/m3u/play?index=\(item.id)") {
-                    NativeHLSPlayer(url: u).ignoresSafeArea()
+                // VLC plays the raw channel stream directly — no ffmpeg HLS
+                // segmentation on the Pi (which caused stalls/freezes).
+                let ch = item.id >= 0 && item.id < channels.count ? channels[item.id] : nil
+                if let u = URL(string: "\(settings.serverURL)/api/iptv/m3u/play?raw=1&index=\(item.id)") {
+                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV")
+                        .ignoresSafeArea()
                 }
             }
         }
