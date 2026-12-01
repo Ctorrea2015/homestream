@@ -164,19 +164,19 @@ export async function GET(request) {
         // stall ~50s. 8s is a safety net, not a gate.
         const warmed = await rqWaitForData(rid, infoHash, 8000, eng.host);
         if (!warmed) console.error(`[stream] ${eng.name}: no first bytes after 8s — serving ${r.name} anyway`);
-        // qB creates the sparse file a moment AFTER the torrent is registered.
-        // Riptide's stream endpoint 404s until that file exists — retry briefly
-        // instead of instantly dropping to rqbit (which is what made every
-        // movie fall through to the slower engine).
+        // qB creates the sparse file 5-10s AFTER the torrent is registered.
+        // Riptide's stream endpoint 404s until that file exists — 4s of retry
+        // was too short (every play still fell to rqbit). Retry up to 15s,
+        // re-resolving the torrent each time so the file index/path is fresh.
         let upstream = null;
-        for (let attempt = 0; attempt < 8; attempt++) {
+        for (let attempt = 0; attempt < 15; attempt++) {
           upstream = await fetch(r.streamUrl, {
             headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
             redirect: "follow",
           });
           if (upstream.ok || upstream.status === 206 || upstream.status !== 404) break;
-          if (attempt === 0) console.log(`[stream] ${eng.name}: stream 404 (file not created yet) — retrying briefly`);
-          await new Promise((resolve) => setTimeout(resolve, 500));
+          if (attempt === 0) console.log(`[stream] ${eng.name}: stream 404 (file not created yet) — retrying`);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         }
         if (!upstream.ok && upstream.status !== 206) throw new Error(`${eng.name} stream endpoint returned HTTP ${upstream.status}`);
         const ext = path.extname(r.name).toLowerCase();
