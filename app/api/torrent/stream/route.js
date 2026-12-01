@@ -136,10 +136,20 @@ export async function GET(request) {
     const verified = getStream(infoHash);
     if (verified?.streamUrl) {
       try {
-        const upstream = await fetch(verified.streamUrl, {
-          headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
-          redirect: "follow",
-        });
+        // qB creates the sparse file a few seconds after registration — the
+        // ledger can be recorded just before that file exists. Retry the 404
+        // for up to 15s instead of giving up on the first miss (which forced
+        // the whole engine chain to re-register and waste another 15s).
+        let upstream = null;
+        for (let attempt = 0; attempt < 15; attempt++) {
+          upstream = await fetch(verified.streamUrl, {
+            headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
+            redirect: "follow",
+          });
+          if (upstream.ok || upstream.status === 206 || upstream.status !== 404) break;
+          if (attempt === 0) console.log(`[stream] verified ledger: stream 404, waiting for file…`);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
         if (upstream.ok || upstream.status === 206) {
           console.log(`[stream] verified ledger hit: ${verified.engine} serving ${infoHash.slice(0, 10)} directly`);
           touchStream(infoHash);
