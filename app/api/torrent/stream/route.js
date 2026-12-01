@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getTorrent, pickVideoFile, prioritizePieces } from "@/lib/torrent";
 import { qbEnsureTorrent, qbReadRange, qbAvailable } from "@/lib/qbittorrent";
-import { rqEnsureTorrent, rqAvailable, rqWaitForData, riptideHost } from "@/lib/rqbit";
+import { rqEnsureTorrent, rqWaitForData, riptideHost } from "@/lib/rqbit";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { touchStream, openStream, closeStream } from "@/lib/idleTorrents";
@@ -77,7 +77,7 @@ async function serveFromQb(q, rangeHeader) {
  * stream server. First play needs swarm peers, so it can take a while to
  * reach playable speed; browsers just see a normal byte stream.
  *
- * Engine order: rqbit (primary — self-healed by the watchdog), then
+ * Engine order: Riptide (custom, self-healed by Doctor), then stock rqbit →
  * qBittorrent → webtorrent as fallbacks.
  */
 

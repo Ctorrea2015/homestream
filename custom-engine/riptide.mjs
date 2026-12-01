@@ -162,6 +162,8 @@ const mock = {
   },
   async onlyFiles() { return {}; },
   async delete() { mockState.added = false; return {}; },
+  async pause() { return {}; },
+  async start() { return {}; },
   async streamPath(idx) { return path.resolve(CFG.mock.file); },
 };
 
@@ -294,6 +296,11 @@ const qbb = {
   async pause(id) {
     const t = await qbb.byKey(id);
     if (t) await qb("/torrents/pause", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ hashes: t._hash }) });
+    return {};
+  },
+  async start(id) {
+    const t = await qbb.byKey(id);
+    if (t) await qb("/torrents/resume", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ hashes: t._hash }) });
     return {};
   },
   async streamPath(id, idx) {
@@ -431,7 +438,10 @@ if (CFG.backend === "qb") {
       const all = await BE.list();
       let n = 0;
       for (const t of all) {
-        if (liveness.has(String(t.id))) continue;
+        // liveness is keyed by STABLE infoHash (not the shifting numeric id) —
+        // checking by id never matched, so the sweep deleted freshly-added
+        // torrents before their first peer/byte arrived.
+        if (liveness.has(String(t.info_hash || "").toLowerCase())) continue;
         try {
           const s = await BE.stats(t.id);
           const snap = s?.snapshot || {};
@@ -481,7 +491,7 @@ http.createServer(async (req, res) => {
     if (req.method === "GET" && u.pathname === "/torrents") {
       return j(res, 200, { torrents: await BE.list() });
     }
-    let m = /^\/torrents\/([^/]+)(?:\/(stats|delete|pause|update_only_files|stream))?(?:\/(\d+))?$/.exec(u.pathname);
+    let m = /^\/torrents\/([^/]+)(?:\/(stats|delete|pause|start|update_only_files|stream))?(?:\/(\d+))?$/.exec(u.pathname);
     if (m) {
       const key = m[1], op = m[2], idx = m[3] ? Number(m[3]) : null;
       touch(key);
@@ -489,6 +499,7 @@ http.createServer(async (req, res) => {
       if (req.method === "GET" && op === "stats") return j(res, 200, await BE.stats(key));
       if (req.method === "POST" && op === "delete") { liveness.delete(String(key)); return j(res, 200, await BE.delete(key)); }
       if (req.method === "POST" && op === "pause") return j(res, 200, await BE.pause(key));
+      if (req.method === "POST" && op === "start") return j(res, 200, await BE.start(key));
       if (req.method === "POST" && op === "update_only_files") {
         const b = JSON.parse((await body(req)).toString() || "{}");
         setFocus(key, b.only_files || []); // #4 stream-first focus
