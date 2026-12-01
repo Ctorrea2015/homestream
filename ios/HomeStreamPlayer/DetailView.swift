@@ -19,7 +19,6 @@ struct DetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var prewarmFailed = false
-    @Environment(\.dismiss) private var dismiss
 
     // Explicit init: @EnvironmentObject makes the memberwise initializer
     // private, so callers in BrowseView can't construct DetailView otherwise.
