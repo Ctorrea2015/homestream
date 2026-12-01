@@ -278,12 +278,17 @@ const qbb = {
   async onlyFiles(id, indexes) {
     const t = await qbb.byKey(id);
     if (!t) return {};
-    const files = await qb(`/torrents/files?hash=${encodeURIComponent(t._hash)}`);
-    const ids = (files || []).map((f) => f.index);
-    const off = ids.filter((x) => !indexes.includes(x));
-    const form = new URLSearchParams({ hash: t._hash, idList: indexes.join("|"), priority: "2" });
-    await qb("/torrents/setFilePriority", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form });
-    if (off.length) await qb("/torrents/setFilePriority", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ hash: t._hash, idList: off.join("|"), priority: "0" }) });
+    // File focus is BEST-EFFORT. qB's setFilePriority returns 404/500 when its
+    // session is stale or the torrent was re-added — that must not fail the
+    // whole stream (it used to bubble up as HTTP 500 and break playback).
+    try {
+      const files = await qb(`/torrents/files?hash=${encodeURIComponent(t._hash)}`);
+      const ids = (files || []).map((f) => f.index);
+      const off = ids.filter((x) => !indexes.includes(x));
+      const form = new URLSearchParams({ hash: t._hash, idList: indexes.join("|"), priority: "2" });
+      await qb("/torrents/setFilePriority", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form }).catch(() => {});
+      if (off.length) await qb("/torrents/setFilePriority", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ hash: t._hash, idList: off.join("|"), priority: "0" }) }).catch(() => {});
+    } catch {}
     return {};
   },
   async delete(idOrHash) {
