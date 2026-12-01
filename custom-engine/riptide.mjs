@@ -250,13 +250,23 @@ const qbb = {
       });
       if (!r.ok && r.status !== 409) throw new Error(`qB add -> HTTP ${r.status}`);
     }
-    // wait for qB to register the hash
-    for (let i = 0; i < 30; i++) {
+    // Wait for qB to REGISTER the hash AND have metadata/files. Returning as
+    // soon as the hash appears made Riptide announce "engine serving" before
+    // qB created the file -> streamPath 404 -> 15s retry storm.
+    for (let i = 0; i < 40; i++) {
       const t = await qbFind(hash).catch(() => null);
-      if (t) return { id: (await qbb.list()).findIndex((x) => x.info_hash === hash), details: { id: 0, info_hash: hash } };
+      if (t) {
+        const files = await qb(`/torrents/files?hash=${encodeURIComponent(hash)}`).catch(() => []);
+        const hasFiles = Array.isArray(files) && files.length > 0;
+        const hasMeta = String(t.name || "").length > 0 && String(t.name) !== hash;
+        if (hasFiles && hasMeta) {
+          const idx = (await qbb.list()).findIndex((x) => x.info_hash === hash);
+          return { id: idx, details: { id: 0, info_hash: hash } };
+        }
+      }
       await new Promise((r) => setTimeout(r, 1000));
     }
-    throw new Error("qB did not register the torrent in time");
+    throw new Error("qB did not prepare torrent metadata/files in time");
   },
   async detail(id) {
     const t = await qbb.byKey(id);
@@ -319,29 +329,26 @@ const qbb = {
     if (!f) throw new Error("no such file index");
     const base = files.output_folder || "";
     const direct = path.join(base, f.name);
-    // qB's save_path may not include the torrent's root folder, so the direct
-    // join can point at a non-existent file -> serveFile 404 -> black screen.
-    // Verify it exists; if not, ask qB for content_path (which DOES include the
-    // root folder) and try again.
-    try {
-      if ((await fs.stat(direct)).isFile()) return direct;
-    } catch {}
+    const wanted = path.basename(f.name).toLowerCase();
     const info = await qbFind(t.info_hash).catch(() => null);
     const content = info?.content_path || "";
-    if (content) {
-      // content_path is often the file itself for single-file torrents, or
-      // the root folder for multi-file ones.
-      const candidates = [
-        content,
-        path.join(content, f.name),
-        path.join(content, path.basename(f.name)),
-      ];
+    const candidates = [direct];
+    if (content) candidates.push(content, path.join(content, f.name), path.join(content, path.basename(f.name)));
+    if (base) {
+      const found = await walk(base, 0);
+      if (found) candidates.push(found);
+    }
+    // qB can have metadata + stats bytes before the file actually appears on
+    // disk (sparse creation/first write). Poll up to ~10s instead of 404ing —
+    // that 404 used to waste 15s of retries in the stream route.
+    for (let i = 0; i < 20; i++) {
       for (const c of candidates) {
         try { if ((await fs.stat(c)).isFile()) return c; } catch {}
       }
+      await new Promise((r) => setTimeout(r, 500));
     }
-    // Last resort: walk the save folder for a file with a matching base name.
-    const wanted = path.basename(f.name).toLowerCase();
+    return direct;
+
     async function walk(dir, depth) {
       if (depth > 3) return null;
       let entries = [];
@@ -353,9 +360,6 @@ const qbb = {
       }
       return null;
     }
-    const found = base ? await walk(base, 0) : null;
-    if (found) return found;
-    return direct; // let serveFile report 404 if truly missing
   },
 };
 
