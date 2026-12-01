@@ -151,7 +151,10 @@ async function resolve(request, body) {
   // Reuse the prefetched torrent for this title if it's still among the
   // candidates (same swarm, already downloading) — put it first so the player
   // connects to warm bytes instead of a cold source.
-  const warmed = warmHash(`${p.type}|${p.torrentId}`);
+  // ?noWarm=1 skips this so the ranker picks a fresh small/fast source (e.g.
+  // when the warmed file turned out to be a slow 4.4 GB BluRay).
+  const noWarm = ["1", "true"].includes(String(sp.get("noWarm") ?? body?.noWarm ?? ""));
+  const warmed = noWarm ? null : warmHash(`${p.type}|${p.torrentId}`);
   if (warmed) {
     const i = ranked.findIndex((s) => {
       const u = new URL(s.url, base);
