@@ -320,6 +320,7 @@ struct EpisodeList: View {
 
 /// Stremio-style source picker — list of ranked sources with quality/size/seeder
 /// badges from the addon title, tap one to play it directly.
+/// (Rebuild marker: 2026-12-02)
 struct SourceList: View {
     let sources: [API.Stream]
     let loading: Bool
