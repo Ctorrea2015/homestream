@@ -193,6 +193,22 @@ async function resolve(request, body) {
           try {
             const r = await rqEnsureTorrent({ infoHash, nameHint, trackers, host: candidate.host });
             if (r) {
+              // Probe the engine's OWN stream URL before trusting it. Riptide's
+              // stats can show bytes while its streamPath still 404s (qB hasn't
+              // created the file at the expected path yet). Recording such a URL
+              // in the ledger makes every play start with a 404 storm.
+              let streamReady = true;
+              try {
+                const probe = await fetch(r.streamUrl, {
+                  headers: { Range: "bytes=0-0", "User-Agent": "HomeStream/1.0" },
+                  signal: AbortSignal.timeout(5000),
+                });
+                streamReady = probe.ok || probe.status === 206;
+              } catch { streamReady = false; }
+              if (!streamReady) {
+                errors.push(`${infoHash.slice(0, 10)}: ${candidate.name} stream not ready (404) — trying next engine`);
+                continue; // let the next candidate (rqbit) take it
+              }
               loaded = { name: r.name, size: r.size };
               rqbitStreamUrl = r.streamUrl;
               engine = candidate.name;
