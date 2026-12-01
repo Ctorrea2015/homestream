@@ -200,10 +200,13 @@ async function resolve(request, body) {
             }
           } catch (e) {
             const msg = String(e?.message || e);
-            // Riptide's seeder gate returns 409 for a DEAD SWARM — that source
-            // is unusable. Skip it entirely (try the next ranked candidate)
-            // instead of forcing it into rqbit where it stalls at 0 bytes.
-            if (candidate.name === "Riptide" && /409|dead_swarm|no live seeders/i.test(msg)) {
+            // Riptide's seeder gate rejects a DEAD SWARM with an explicit
+            // "no live seeders" / "dead_swarm" message. A bare 409 is qB's
+            // "torrent already exists" (= SUCCESS, torrent already loaded) —
+            // treating that as dead swarm skipped Riptide on every repeat play
+            // and handed the movie to slower rqbit.
+            const deadSwarmMsg = /dead_swarm|no live seeders|0 live seeders/i.test(msg);
+            if (candidate.name === "Riptide" && deadSwarmMsg) {
               errors.push(`${infoHash.slice(0, 10)}: Riptide rejected dead swarm — trying next source`);
               deadSwarm = true;
               break;
