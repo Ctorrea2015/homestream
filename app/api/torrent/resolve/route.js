@@ -46,9 +46,13 @@ function parseInput(src) {
   return { imdbId: m[1], type, season, episode, torrentId };
 }
 
-/** Only our own engine URLs (raw torrents with a 40-char infoHash). */
+/** Our own engine URLs — raw torrents with a 40-char infoHash.
+ *  Addons now return these as a full URL (not a bare infoHash), and
+ *  normalizeStreams' URL branch doesn't set source:"torrent", so checking that
+ *  flag rejected EVERY source ("No raw P2P torrent sources" on most movies).
+ *  Recognize by the URL itself — robust to either addon format. */
 function isRawP2P(s) {
-  if (s?.source !== "torrent" || !s.url) return false;
+  if (!s?.url) return false;
   try {
     const u = new URL(s.url, "http://localhost");
     return u.pathname === "/api/torrent/stream" && /^[a-f0-9]{40}$/i.test(u.searchParams.get("infoHash") || "");
