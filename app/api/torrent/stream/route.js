@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getTorrent, pickVideoFile, prioritizePieces } from "@/lib/torrent";
 import { qbEnsureTorrent, qbReadRange, qbAvailable } from "@/lib/qbittorrent";
-import { rqEnsureTorrent, rqWaitForData, riptideHost } from "@/lib/rqbit";
+import { rqEnsureTorrent, rqWaitForData } from "@/lib/rqbit";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { touchStream, openStream, closeStream } from "@/lib/idleTorrents";
@@ -175,20 +175,13 @@ export async function GET(request) {
     }
   }
 
-  // ---- Engine 1: Riptide (custom, configured) → rqbit (primary engines) ----
-  // Riptide speaks rqbit's API and is tried FIRST when configured in
-  // .data/riptide.json. The stock rqbit daemon is the fallback if Riptide
-  // isn't configured or fails. qB is only Engine 2 after both fail.
-  const riptide = (!engine || engine === "riptide") ? await riptideHost() : null;
+  // ---- Engine order: verified ledger (already handled above) → rqbit → qB.
+  // Riptide is NOT tried here: its streamPath 404s until qB's file exists,
+  // wasting 15s on every play that doesn't have a fresh ledger entry. Riptide
+  // remains the RESOLVER's primary (seeder gate + byte verification); when it
+  // actually has a ready stream, the ledger routes the player to it directly.
   const engines = [];
-  if (riptide) engines.push({ name: "Riptide", host: riptide, forced: engine === "riptide" });
   if (!engine || engine === "rqbit") engines.push({ name: "rqbit", host: null, forced: engine === "rqbit" });
-
-  // A forced engine must use that engine alone — if it's unavailable, return
-  // 504 instead of silently falling through to qB/webtorrent.
-  if (engine === "riptide" && !riptide) {
-    return NextResponse.json({ error: "Riptide is not configured (forced ?engine=riptide)" }, { status: 504 });
-  }
   for (const eng of engines) {
     const fails = rqFail(eng.name);
     const failEntry = fails.get(infoHash);
