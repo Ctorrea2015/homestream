@@ -5,6 +5,7 @@ import { rqEnsureTorrent, rqWaitForData, riptideHost } from "@/lib/rqbit";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { touchStream, openStream, closeStream } from "@/lib/idleTorrents";
+import { getStream, clearStream } from "@/lib/streamLedger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -125,6 +126,43 @@ export async function GET(request) {
       { error: `Server disk almost full (${(free / 1e9).toFixed(1)} GB free). Torrents are deleted when you close a player — close open players and try again.` },
       { status: 507 },
     );
+  }
+
+  // ---- Verified-stream shortcut: if the resolver already confirmed real
+  // bytes on a specific engine, connect DIRECTLY to that engine's stream URL.
+  // This avoids re-registering the magnet (which causes the 404/slow-file race)
+  // and guarantees the player gets the engine the resolver verified.
+  if (!engine) {
+    const verified = getStream(infoHash);
+    if (verified?.streamUrl) {
+      try {
+        const upstream = await fetch(verified.streamUrl, {
+          headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
+          redirect: "follow",
+        });
+        if (upstream.ok || upstream.status === 206) {
+          console.log(`[stream] verified ledger hit: ${verified.engine} serving ${infoHash.slice(0, 10)} directly`);
+          touchStream(infoHash);
+          const ext = path.extname(verified.name || "").toLowerCase();
+          const headers = {
+            "Content-Type": MIME[ext] || "application/octet-stream",
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "no-store",
+          };
+          for (const h of ["Content-Length", "Content-Range"]) {
+            const v = upstream.headers.get(h);
+            if (v) headers[h] = v;
+          }
+          return new Response(trackStream(upstream.body, infoHash), { status: upstream.status === 206 ? 206 : 200, headers });
+        }
+        // Ledger URL failed — drop it and fall through to the normal chain.
+        console.log(`[stream] verified ledger miss (${upstream.status}) — falling back to engine chain`);
+        clearStream(infoHash);
+      } catch (e) {
+        console.log(`[stream] verified ledger error (${String(e).slice(0, 60)}) — falling back`);
+        clearStream(infoHash);
+      }
+    }
   }
 
   // ---- Engine 1: Riptide (custom, configured) → rqbit (primary engines) ----

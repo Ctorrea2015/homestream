@@ -7,6 +7,7 @@ import { tpbFallbackStreams } from "@/lib/tpb";
 import { customEngineStreams } from "@/lib/customEngine";
 import { touchStream } from "@/lib/idleTorrents";
 import { warmHash } from "@/lib/warmHandoff";
+import { recordStream } from "@/lib/streamLedger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -277,6 +278,16 @@ async function resolve(request, body) {
         ready = await rqWaitForData(infoHash, infoHash, 20000, loadedHost);
       } else if (wantsWait && engine === "qb") {
         ready = true; // warm read above already fetched head bytes
+      }
+
+      // Record the VERIFIED engine + its own stream URL in the shared ledger.
+      // The stream route reads this and connects directly — no re-registration,
+      // no engine roulette, no 404 from a different engine's missing file.
+      if (rqbitStreamUrl) {
+        recordStream(infoHash, {
+          engine, host: loadedHost, streamUrl: rqbitStreamUrl,
+          name: loaded.name, size: loaded.size,
+        });
       }
 
       return NextResponse.json({
