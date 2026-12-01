@@ -19,6 +19,9 @@ struct DetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var prewarmFailed = false
+    @State private var sources: [API.Stream] = []
+    @State private var showSources = false
+    @State private var loadingSources = false
 
     // Explicit init: @EnvironmentObject makes the memberwise initializer
     // private, so callers in BrowseView can't construct DetailView otherwise.
@@ -96,6 +99,14 @@ struct DetailView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
                 .disabled(loading)
+
+                // Source list — pick a specific source (Stremio-style).
+                Button {
+                    Task { await loadSources() }
+                } label: {
+                    Label("Sources", systemImage: "list.bullet").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
 
                 // Episodes (series only)
                 if isSeries {
@@ -182,6 +193,12 @@ struct DetailView: View {
                 season = s; episode = e; showEpisodes = false
             }
         }
+        .sheet(isPresented: $showSources) {
+            SourceList(sources: sources, loading: loadingSources) { picked in
+                playing = picked
+                showSources = false
+            }
+        }
         .sheet(item: $playing) { stream in
             PlayerView(stream: stream, title: meta.name,
                        resumeKey: "pos-\(meta.id)-\(isSeries ? "\(season)-\(episode)" : "")")
@@ -205,6 +222,13 @@ struct DetailView: View {
 
     func initials(_ name: String) -> String {
         name.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined()
+    }
+
+    func loadSources() async {
+        loadingSources = true
+        showSources = true
+        sources = (try? await API(base: settings.base).streams(type: isSeries ? "series" : "movie", id: currentId())) ?? []
+        loadingSources = false
     }
 
     func prewarm() async {
@@ -289,6 +313,39 @@ struct EpisodeList: View {
                 }
             }
             .navigationTitle("Episodes")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// Stremio-style source picker — list of ranked sources with quality/size/seeder
+/// badges from the addon title, tap one to play it directly.
+struct SourceList: View {
+    let sources: [API.Stream]
+    let loading: Bool
+    let pick: (API.Stream) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading {
+                    ProgressView("Loading sources…")
+                } else if sources.isEmpty {
+                    Text("No sources found").foregroundStyle(.secondary)
+                } else {
+                    List(sources) { s in
+                        Button { pick(s) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(s.title).font(.subheadline).lineLimit(2)
+                                Text(s.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .navigationTitle("Sources (\(sources.count))")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
