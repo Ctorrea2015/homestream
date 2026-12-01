@@ -153,7 +153,7 @@ async function resolve(request, body) {
   // connects to warm bytes instead of a cold source.
   // ?noWarm=1 skips this so the ranker picks a fresh small/fast source (e.g.
   // when the warmed file turned out to be a slow 4.4 GB BluRay).
-  const noWarm = ["1", "true"].includes(String(sp.get("noWarm") ?? body?.noWarm ?? ""));
+  const noWarm = ["1", "true"].includes(String(request.nextUrl.searchParams.get("noWarm") ?? body?.noWarm ?? ""));
   const warmed = noWarm ? null : warmHash(`${p.type}|${p.torrentId}`);
   if (warmed) {
     const i = ranked.findIndex((s) => {
