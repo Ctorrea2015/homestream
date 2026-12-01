@@ -18,6 +18,9 @@ struct DetailView: View {
     @State private var dlNote = false
     @Environment(\.dismiss) private var dismiss
 
+    @State private var prewarmFailed = false
+    @Environment(\.dismiss) private var dismiss
+
     // Explicit init: @EnvironmentObject makes the memberwise initializer
     // private, so callers in BrowseView can't construct DetailView otherwise.
     init(meta: API.Meta, type: String) {
@@ -140,6 +143,8 @@ struct DetailView: View {
                 if !error.isEmpty { Text(error).foregroundStyle(.red).font(.caption) }
                 if preloaded != nil && !loading {
                     Text("Ready to play · started downloading").font(.caption).foregroundStyle(.green)
+                } else if prewarmFailed && !loading {
+                    Text("Preload failed — Play will try again").font(.caption).foregroundStyle(.orange)
                 }
 
                 // Cast
@@ -207,10 +212,20 @@ struct DetailView: View {
         let key = currentId()
         preloadKey = key
         preloaded = nil
-        // Resolve early — this is the slow part (addon query + engine load).
-        preloaded = try? await API(base: settings.base).resolve(
-            type: isSeries ? "series" : "movie", id: key,
-            season: isSeries ? season : nil, episode: isSeries ? episode : nil)
+        prewarmFailed = false
+        // Resolve early — the slow part (addon query + engine load). Retry once
+        // on failure: addon timeouts are transient, and `try?` used to swallow
+        // them silently so "Ready to play" appeared only sometimes.
+        for attempt in 0..<2 {
+            if let r = try? await API(base: settings.base).resolve(
+                type: isSeries ? "series" : "movie", id: key,
+                season: isSeries ? season : nil, episode: isSeries ? episode : nil) {
+                if preloadKey == key { preloaded = r }  // only if still on this title
+                return
+            }
+            if attempt == 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+        }
+        if preloadKey == key { prewarmFailed = true }
     }
 
     func play() async {

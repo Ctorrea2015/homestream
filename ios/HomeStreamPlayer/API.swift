@@ -45,7 +45,16 @@ struct API {
         return data
     }
 
-    enum APIError: Error { case http(Int) }
+    enum APIError: Error, LocalizedError {
+        case http(Int)
+        case server(String)
+        var errorDescription: String? {
+            switch self {
+            case .http(let code): return "Server returned HTTP \(code)"
+            case .server(let msg): return msg
+            }
+        }
+    }
 
     struct Episode: Identifiable, Decodable, Hashable {
         let id: String
@@ -103,10 +112,14 @@ struct API {
         if let e = episode { items.append(URLQueryItem(name: "e", value: String(e))) }
         comps.queryItems = items
         let (data, res) = try await URLSession.shared.data(from: comps.url!)
-        guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw APIError.http((res as? HTTPURLResponse)?.statusCode ?? 0) }
         struct R: Decodable { let ok: Bool; let streamUrl: String?; let title: String?; let error: String? }
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if code != 200 {
+            let msg = (try? JSONDecoder().decode(R.self, from: data))?.error
+            throw APIError.server(msg ?? "Server returned HTTP \(code)")
+        }
         let r = try JSONDecoder().decode(R.self, from: data)
-        guard r.ok, let u = r.streamUrl else { throw APIError.http(502) }
+        guard r.ok, let u = r.streamUrl else { throw APIError.server(r.error ?? "No playable source found") }
         return Stream(title: r.title ?? "Auto", url: u, behaviorHints: nil)
     }
 
