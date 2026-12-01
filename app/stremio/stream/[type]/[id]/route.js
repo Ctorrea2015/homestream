@@ -191,7 +191,16 @@ export async function GET(request, { params }) {
   // yields torrent sources, search apibay ourselves and append streams that
   // rank and pre-warm like any other torrent source. A short negative-cache
   // keeps a truly-absent title from re-hitting apibay on every request.
-  if (!all.some((s) => s.source === "torrent")) {
+  // Same URL-based detection as the resolver: addons now return full
+  // /api/torrent/stream URLs WITHOUT source:"torrent", so the old flag check
+  // thought we had sources and skipped TPB — leaving the source list empty.
+  const hasTorrent = all.some((s) => {
+    try {
+      const u = new URL(s.url || "", "http://localhost");
+      return u.pathname === "/api/torrent/stream" && /^[a-f0-9]{40}$/i.test(u.searchParams.get("infoHash") || "");
+    } catch { return false; }
+  });
+  if (!hasTorrent) {
     const fbKey = `${type}|${torrentId}`;
     const lastTry = tpbTried.get(fbKey) || 0;
     if (Date.now() - lastTry > 2 * 60 * 1000) {
