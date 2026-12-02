@@ -25,7 +25,7 @@ const CFG_PATH = new URL("./riptide-config.json", import.meta.url);
 const DEFAULT = { port: 3031, backend: "mock", qbUrl: "http://127.0.0.1:8080",
   qbUser: "admin", qbPass: "adminadmin",
   // Better-than-rqbit knobs
-  seederGate: true, minSeeders: 1, failoverMs: 15000, idleMs: 30 * 60 * 1000,
+  seederGate: true, minSeeders: 3, failoverMs: 15000, idleMs: 30 * 60 * 1000,
   mockSeeders: 6,
   scrapers: [
     { host: "tracker.opentrackr.org", port: 1337 },

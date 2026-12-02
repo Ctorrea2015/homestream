@@ -1,12 +1,16 @@
 {
-    "port":  3031,
-    "backend":  "mock",
-    "qbUrl":  "http://127.0.0.1:8080",
-    "qbUser":  "admin",
-    "qbPass":  "adminadmin",
-    "mock":  {
-                 "infoHash":  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                 "file":  "./custom-engine/sample.mkv"
-             },
-    "mockSeeders":  6
+    "port": 3031,
+    "backend": "qb",
+    "qbUrl": "http://127.0.0.1:8080",
+    "qbUser": "admin",
+    "qbPass": "adminadmin",
+    "seederGate": true,
+    "minSeeders": 3,
+    "failoverMs": 15000,
+    "idleMs": 1800000,
+    "mock": {
+        "infoHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file": "./custom-engine/sample.mkv"
+    },
+    "mockSeeders": 6
 }
