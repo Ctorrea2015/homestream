@@ -175,7 +175,8 @@ export async function GET(request) {
     }
   }
 
-  // ---- Engine order: verified ledger (handled above) → Riptide → rqbit → qB.
+  // ---- Primary engines: Riptide (custom) → rqbit. qB is a separate fallback
+  // below, and the verified ledger (handled above) bypasses all of this.
   // Riptide is the primary player again: with qB preallocation enabled the
   // file exists immediately on add, so its stream path no longer 404s. The
   // ledger still routes directly to a verified engine when available.
@@ -245,7 +246,7 @@ export async function GET(request) {
     }
   }
 
-  // ---- Engine 2: qBittorrent (fallback — sequential, serves from disk) -----
+  // ---- qBittorrent (fallback — sequential, serves from disk) -----
   // qB is the fallback: sequential download + first/last piece priority, then
   // plain disk reads. qbEnsureTorrent short-circuits when qB already holds a
   // torrent with REAL data (progress>0 guard), so repeat plays stay fast.
@@ -265,7 +266,7 @@ export async function GET(request) {
     }
   }
 
-  // ---- Engine 3: webtorrent ---------------------------------------------------
+  // ---- webtorrent (last resort) ---------------------------------------------------
   // Reached when nothing was forced, or when webtorrent IS the forced engine.
   if (!(await qbAvailable())) console.log("[stream] qbittorrent not configured — using webtorrent engine");
   let t, pick;

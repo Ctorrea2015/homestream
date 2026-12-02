@@ -19,8 +19,8 @@ export const dynamic = "force-dynamic";
  * 2. keep ONLY raw P2P torrent sources (infoHash → our own engine URLs;
  *    debrid links and direct HTTP videos are excluded)
  * 3. rank for this hardware (1080p/x264/seeders first — see lib/rankStreams)
- * 4. pre-load the top result into qB (primary, disk-based) — rqbit is the
- *    backup if qB isn't configured or rejects the source
+ * 4. pre-load the top result into Riptide (primary — seeder gate) with rqbit
+ *    and qB as backups; record the verified engine in the stream ledger
  * 5. return the absolute /api/torrent/stream URL the client should open
  *
  * GET  ?id=tt0120338&type=movie
