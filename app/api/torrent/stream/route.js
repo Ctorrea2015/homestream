@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getTorrent, pickVideoFile, prioritizePieces } from "@/lib/torrent";
 import { qbEnsureTorrent, qbReadRange, qbAvailable } from "@/lib/qbittorrent";
-import { rqEnsureTorrent, rqWaitForData, riptideHost } from "@/lib/rqbit";
+import { rqEnsureTorrent, rqWaitForData } from "@/lib/rqbit";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { touchStream, openStream, closeStream } from "@/lib/idleTorrents";
@@ -175,14 +175,11 @@ export async function GET(request) {
     }
   }
 
-  // ---- Primary engines: Riptide (custom) → rqbit. qB is a separate fallback
-  // below, and the verified ledger (handled above) bypasses all of this.
-  // Riptide is the primary player again: with qB preallocation enabled the
-  // file exists immediately on add, so its stream path no longer 404s. The
-  // ledger still routes directly to a verified engine when available.
-  const riptide = (!engine || engine === "riptide") ? await riptideHost() : null;
+  // ---- Primary engine: rqbit. Riptide is intentionally NOT tried here: its
+  // stream endpoint reads qB's sparse file mid-download, so players get zeros
+  // (black screen) even when stats report bytes. Riptide remains the RESOLVER's
+  // primary (seeder gate + byte verification) — just not the byte server.
   const engines = [];
-  if (riptide) engines.push({ name: "Riptide", host: riptide, forced: engine === "riptide" });
   if (!engine || engine === "rqbit") engines.push({ name: "rqbit", host: null, forced: engine === "rqbit" });
   for (const eng of engines) {
     const fails = rqFail(eng.name);

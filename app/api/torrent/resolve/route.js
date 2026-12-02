@@ -296,10 +296,14 @@ async function resolve(request, body) {
         ready = true; // warm read above already fetched head bytes
       }
 
-      // Record the VERIFIED engine + its own stream URL in the shared ledger.
-      // The stream route reads this and connects directly — no re-registration,
-      // no engine roulette, no 404 from a different engine's missing file.
-      if (rqbitStreamUrl) {
+      // Record a playback URL only when the ENGINE'S OWN stream is safe to
+      // read. Riptide's streamPath reads qB's sparse file while it's still
+      // downloading — players get zeros/stalls even though stats show bytes.
+      // For Riptide-verified sources we deliberately leave the ledger empty so
+      // the stream route falls to rqbit, whose stream endpoint manages its own
+      // partial file correctly. Riptide remains the resolver's primary (seeder
+      // gate + verification) — just not the byte server mid-download.
+      if (rqbitStreamUrl && engine !== "Riptide") {
         recordStream(infoHash, {
           engine, host: loadedHost, streamUrl: rqbitStreamUrl,
           name: loaded.name, size: loaded.size,
