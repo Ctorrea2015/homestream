@@ -236,19 +236,17 @@ struct DetailView: View {
         preloadKey = key
         preloaded = nil
         prewarmFailed = false
-        // Resolve early — the slow part (addon query + engine load). Retry once
-        // on failure: addon timeouts are transient, and `try?` used to swallow
-        // them silently so "Ready to play" appeared only sometimes.
-        for attempt in 0..<2 {
-            if let r = try? await API(base: settings.base).resolve(
-                type: isSeries ? "series" : "movie", id: key,
-                season: isSeries ? season : nil, episode: isSeries ? episode : nil) {
-                if preloadKey == key { preloaded = r }  // only if still on this title
-                return
-            }
-            if attempt == 0 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+        // ONE resolve only: each resolve REGISTERS a torrent on the server, so
+        // retrying here created two competing torrents (a 747MB + a 4.4GB pack)
+        // that stalled each other. A failed prewarm just means Play will resolve
+        // once — no duplicate registration.
+        if let r = try? await API(base: settings.base).resolve(
+            type: isSeries ? "series" : "movie", id: key,
+            season: isSeries ? season : nil, episode: isSeries ? episode : nil) {
+            if preloadKey == key { preloaded = r }
+        } else if preloadKey == key {
+            prewarmFailed = true
         }
-        if preloadKey == key { prewarmFailed = true }
     }
 
     func play() async {
