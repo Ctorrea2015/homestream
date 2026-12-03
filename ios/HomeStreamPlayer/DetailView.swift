@@ -22,6 +22,8 @@ struct DetailView: View {
     @State private var sources: [API.Stream] = []
     @State private var showSources = false
     @State private var loadingSources = false
+    @State private var manuallyPicked = false   // user chose a source — skip prewarm
+    @State private var prewarmTask: Task<Void, Never>?
 
     // Explicit init: @EnvironmentObject makes the memberwise initializer
     // private, so callers in BrowseView can't construct DetailView otherwise.
@@ -186,7 +188,10 @@ struct DetailView: View {
         }
         .background(Color.black.ignoresSafeArea())
         .navigationBarHidden(true)
-        .task(id: "\(meta.id)-\(season)-\(episode)") { await prewarm() }
+        .task(id: "\(meta.id)-\(season)-\(episode)") {
+            manuallyPicked = false
+            await prewarm()
+        }
         .task { if isSeries { episodes = (try? await API(base: settings.base).episodes(id: meta.id)) ?? [] } }
         .sheet(isPresented: $showEpisodes) {
             EpisodeList(episodes: episodes, currentSeason: season, currentEpisode: episode) { s, e in
@@ -195,8 +200,7 @@ struct DetailView: View {
         }
         .sheet(isPresented: $showSources) {
             SourceList(sources: sources, loading: loadingSources) { picked in
-                playing = picked
-                showSources = false
+                pickSource(picked)
             }
         }
         .sheet(item: $playing) { stream in
@@ -232,21 +236,29 @@ struct DetailView: View {
     }
 
     func prewarm() async {
+        if manuallyPicked { return }
         let key = currentId()
         preloadKey = key
         preloaded = nil
         prewarmFailed = false
-        // ONE resolve only: each resolve REGISTERS a torrent on the server, so
-        // retrying here created two competing torrents (a 747MB + a 4.4GB pack)
-        // that stalled each other. A failed prewarm just means Play will resolve
-        // once — no duplicate registration.
-        if let r = try? await API(base: settings.base).resolve(
-            type: isSeries ? "series" : "movie", id: key,
-            season: isSeries ? season : nil, episode: isSeries ? episode : nil) {
-            if preloadKey == key { preloaded = r }
-        } else if preloadKey == key {
-            prewarmFailed = true
+        let task = Task<Void, Never> {
+            if let r = try? await API(base: settings.base).resolve(
+                type: isSeries ? "series" : "movie", id: key,
+                season: isSeries ? season : nil, episode: isSeries ? episode : nil) {
+                if preloadKey == key && !manuallyPicked { preloaded = r }
+            } else if preloadKey == key {
+                prewarmFailed = true
+            }
         }
+        prewarmTask = task
+        await task.value
+    }
+
+    func pickSource(_ s: API.Stream) {
+        manuallyPicked = true
+        prewarmTask?.cancel()   // stop any in-flight resolve registration
+        playing = s
+        showSources = false
     }
 
     func play() async {
