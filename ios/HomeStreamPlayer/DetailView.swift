@@ -23,7 +23,7 @@ struct DetailView: View {
     @State private var showSources = false
     @State private var loadingSources = false
     @State private var manuallyPicked = false   // user chose a source — skip prewarm
-    @State private var prewarmTask: Task<Void, Never>?
+    @State private var prewarmTask: Task<Void, Never>?  // rebuild 2026-12-04
 
     // Explicit init: @EnvironmentObject makes the memberwise initializer
     // private, so callers in BrowseView can't construct DetailView otherwise.
