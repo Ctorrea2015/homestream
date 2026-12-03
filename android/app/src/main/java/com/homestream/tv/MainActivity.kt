@@ -110,7 +110,10 @@ class MainActivity : Activity() {
     private fun promptChannelSearch() {
         if (channels.isEmpty()) {
             Toast.makeText(this, "Loading channels first…", Toast.LENGTH_SHORT).show()
-            thread { channels = Api.channels() }
+            // Load synchronously so the Search handler below sees the channels.
+            // (Network on the UI thread briefly, but it's a one-time local fetch.)
+            channels = Api.channels()
+            if (channels.isEmpty()) { Toast.makeText(this, "No channels — add a source first", Toast.LENGTH_LONG).show(); return }
         }
         val input = EditText(this).apply { hint = "Channel name or category"; isSingleLine = true }
         AlertDialog.Builder(this).setTitle("Find a channel").setView(input)

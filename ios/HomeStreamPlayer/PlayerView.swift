@@ -40,11 +40,12 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VLCPlayerView(url: stream.streamURL!,
-                          startPosition: saved.float(forKey: resumeKey),
-                          seekTo: $seekTo,
-                          isPaused: $isPaused,
-                          volume: $volume,
+            if let playURL = stream.streamURL {
+                VLCPlayerView(url: playURL,
+                              startPosition: saved.float(forKey: resumeKey),
+                              seekTo: $seekTo,
+                              isPaused: $isPaused,
+                              volume: $volume,
                           onProgress: { pos, t in position = pos; time = t },
                           onDuration: { d in duration = d },
                           onFinished: { saved.removeObject(forKey: resumeKey); dismiss() },
@@ -77,6 +78,7 @@ struct PlayerView: View {
                         .onChanged { v in zoom = min(3.0, max(1.0, lastZoom * v)) }
                         .onEnded { _ in lastZoom = zoom }
                 )
+            } // end if let playURL
 
             if showControls {
                 VStack {

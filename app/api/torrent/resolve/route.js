@@ -7,7 +7,7 @@ import { tpbFallbackStreams } from "@/lib/tpb";
 import { customEngineStreams } from "@/lib/customEngine";
 import { touchStream } from "@/lib/idleTorrents";
 import { warmHash } from "@/lib/warmHandoff";
-import { recordStream } from "@/lib/streamLedger";
+import { recordEpisode } from "@/lib/streamLedger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -199,15 +199,24 @@ async function resolve(request, body) {
               // in the ledger makes every play start with a 404 storm.
               let streamReady = true;
               try {
+                // Riptide's streamPath polls up to 10s for qB's sparse file —
+                // a 5s client timeout wrongly rejected healthy Riptide during
+                // exactly that window. 15s covers the file wait + margin.
                 const probe = await fetch(r.streamUrl, {
                   headers: { Range: "bytes=0-0", "User-Agent": "HomeStream/1.0" },
-                  signal: AbortSignal.timeout(5000),
+                  signal: AbortSignal.timeout(15000),
                 });
                 streamReady = probe.ok || probe.status === 206;
               } catch { streamReady = false; }
               if (!streamReady) {
-                errors.push(`${infoHash.slice(0, 10)}: ${candidate.name} stream not ready (404) — trying next engine`);
-                continue; // let the next candidate (rqbit) take it
+                // Remove this engine's registration before trying the next —
+                // otherwise qB and rqbit both download the same torrent and
+                // compete for bandwidth (the competing-torrent stall).
+                if (candidate.host) {
+                  try { await fetch(`${candidate.host}/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
+                }
+                errors.push(`${infoHash.slice(0, 10)}: ${candidate.name} stream not ready — cleaned up, trying next engine`);
+                continue;
               }
               loaded = { name: r.name, size: r.size };
               rqbitStreamUrl = r.streamUrl;
@@ -304,7 +313,7 @@ async function resolve(request, body) {
       // partial file correctly. Riptide remains the resolver's primary (seeder
       // gate + verification) — just not the byte server mid-download.
       if (rqbitStreamUrl && engine !== "Riptide") {
-        recordStream(infoHash, {
+        recordEpisode(infoHash, nameHint, {
           engine, host: loadedHost, streamUrl: rqbitStreamUrl,
           name: loaded.name, size: loaded.size,
         });

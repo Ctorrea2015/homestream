@@ -5,7 +5,7 @@ import { rqEnsureTorrent, rqWaitForData } from "@/lib/rqbit";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { touchStream, openStream, closeStream } from "@/lib/idleTorrents";
-import { getStream, clearStream } from "@/lib/streamLedger";
+import { getEpisode, clearStream, ledgerKey } from "@/lib/streamLedger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -133,7 +133,7 @@ export async function GET(request) {
   // This avoids re-registering the magnet (which causes the 404/slow-file race)
   // and guarantees the player gets the engine the resolver verified.
   if (!engine) {
-    const verified = getStream(infoHash);
+    const verified = getEpisode(infoHash, nameHint);
     if (verified?.streamUrl) {
       try {
         // qB creates the sparse file a few seconds after registration — the
@@ -167,10 +167,10 @@ export async function GET(request) {
         }
         // Ledger URL failed — drop it and fall through to the normal chain.
         console.log(`[stream] verified ledger miss (${upstream.status}) — falling back to engine chain`);
-        clearStream(infoHash);
+        clearStream(ledgerKey(infoHash, nameHint));
       } catch (e) {
         console.log(`[stream] verified ledger error (${String(e).slice(0, 60)}) — falling back`);
-        clearStream(infoHash);
+        clearStream(ledgerKey(infoHash, nameHint));
       }
     }
   }
@@ -261,6 +261,12 @@ export async function GET(request) {
     if (engine === "qb") {
       return NextResponse.json({ error: "qBittorrent engine failed (forced ?engine=qb)" }, { status: 504 });
     }
+  }
+
+  // A forced engine that wasn't served above must NOT fall through to
+  // webtorrent — that makes diagnostics prove nothing.
+  if (engine === "riptide") {
+    return NextResponse.json({ error: "Riptide is not configured (forced ?engine=riptide)" }, { status: 504 });
   }
 
   // ---- webtorrent (last resort) ---------------------------------------------------

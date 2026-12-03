@@ -92,6 +92,7 @@ async function hlsHandler(request) {
     if (!/^seg\d+\.ts$/.test(seg)) return NextResponse.json({ error: "Bad segment" }, { status: 400 });
     const e = running.get(index);
     if (!e) return NextResponse.json({ error: "No active stream" }, { status: 404 });
+    e.at = Date.now(); // a segment fetch = an active viewer — keep the stream alive
     try {
       // ffmpeg may not have written this segment yet when the player asks for
       // it — wait up to ~3s instead of instantly 404 (which caused black screen).
@@ -121,6 +122,18 @@ async function hlsHandler(request) {
   }
 
   e.at = Date.now(); // a viewer is here — refresh idle timer
+  // Detect a segmenter that is alive but producing no new segments: ffmpeg
+  // can hang on a dead provider stream, freezing the channel. Restart it.
+  if (e.lastSegAt && Date.now() - e.lastSegAt > 60 * 1000) {
+    console.log(`[hls] segmenter stalled (${index}) — restarting`);
+    try { e.proc.kill(); } catch {}
+    running.delete(index);
+    const found = await findFfmpeg();
+    const ffmpeg = typeof found === "string" ? found : found?.ffmpeg;
+    if (!ffmpeg) return NextResponse.json({ error: "ffmpeg not available" }, { status: 502 });
+    e = startSegmenter(index, ch.url, ffmpeg);
+    e.at = Date.now();
+  }
   // Wait briefly for the first segments to be written (8s, then fail fast).
   for (let i = 0; i < 16; i++) {
     try {

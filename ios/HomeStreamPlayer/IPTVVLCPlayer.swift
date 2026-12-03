@@ -8,6 +8,7 @@ import UIKit
 struct IPTVVLCPlayer: UIViewRepresentable {
     let url: URL
     @Binding var isPaused: Bool
+    @Binding var seekBy: Double   // seconds to jump; 0 = no pending seek
 
     func makeCoordinator() -> Coordinator { Coordinator(isPaused: $isPaused) }
 
@@ -25,6 +26,11 @@ struct IPTVVLCPlayer: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         guard let p = context.coordinator.player else { return }
+        if seekBy != 0 {
+            let target = Double(p.time) / 1000.0 + seekBy   // VLC time is ms
+            p.time = Int32(max(0, target) * 1000)
+            DispatchQueue.main.async { self.seekBy = 0 }
+        }
         if isPaused {
             if p.state == .playing { p.pause() }
         } else {
@@ -57,16 +63,18 @@ struct IPTVVLCPlayerView: View {
     let settings: Settings
     @Environment(\.dismiss) private var dismiss
     @State private var isPaused = false
+    @State private var seekBy: Double = 0
     @State private var epg: API.Epg?
     @State private var fullscreen = false
 
     var body: some View {
         ZStack {
         ScrollView {
+            if !fullscreen {
             VStack(alignment: .leading, spacing: 0) {
                 // Embedded player with overlay controls, like the reference.
                 ZStack(alignment: .top) {
-                    IPTVVLCPlayer(url: url, isPaused: $isPaused)
+                    IPTVVLCPlayer(url: url, isPaused: $isPaused, seekBy: $seekBy)
                         .frame(height: 260)
                     VStack {
                         HStack(spacing: 10) {
@@ -131,16 +139,18 @@ struct IPTVVLCPlayerView: View {
                     }
                 }
                 .padding()
-            }
+            } // end VStack (embedded player + details)
+            } // end if !fullscreen
         }
         .background(Color.black.ignoresSafeArea())
         .task { epg = await API(base: settings.base).epg(channelURL: channelURL) }
 
-        // Fullscreen overlay — same player, expanded to fill the screen.
+        // Fullscreen replaces the embedded player (never two VLC instances on
+        // the same stream — that doubles audio and desyncs positions).
         if fullscreen {
             ZStack {
                 Color.black.ignoresSafeArea()
-                IPTVVLCPlayer(url: url, isPaused: $isPaused).ignoresSafeArea()
+                IPTVVLCPlayer(url: url, isPaused: $isPaused, seekBy: $seekBy).ignoresSafeArea()
                 VStack {
                     HStack {
                         Button { withAnimation { fullscreen = false } } label: {
@@ -171,7 +181,6 @@ struct IPTVVLCPlayerView: View {
         return f.string(from: d)
     }
     private func seekVLC(_ seconds: Double) {
-        // VLC seek by seconds via Notification would need a coordinator hook;
-        // omitted here — play/pause is the primary control.
+        seekBy = seconds   // applied by updateUIView → coordinator.player.time
     }
 }
