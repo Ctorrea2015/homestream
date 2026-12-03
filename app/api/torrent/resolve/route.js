@@ -7,7 +7,7 @@ import { tpbFallbackStreams } from "@/lib/tpb";
 import { customEngineStreams } from "@/lib/customEngine";
 import { touchStream } from "@/lib/idleTorrents";
 import { warmHash } from "@/lib/warmHandoff";
-import { recordEpisode } from "@/lib/streamLedger";
+import { recordEpisode, getEpisode, getStream } from "@/lib/streamLedger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -167,6 +167,28 @@ async function resolve(request, body) {
     ? ` S${String(p.season).padStart(2, "0")}E${String(p.episode).padStart(3, "0")}`
     : "";
   const errors = [];
+
+  // ---- Pinned source: reuse this title+episode's already-verified stream
+  // instead of re-ranking + registering again. Every resolve used to load a
+  // torrent, so prewarm + play + retries stacked competing torrents ("others
+  // pop up"). The pin makes the engine grab only the one picked source.
+  const pinnedHash = noWarm ? null : warmHash(`${p.type}|${p.torrentId}`);
+  const pinned = pinnedHash
+    ? getEpisode(pinnedHash, `S${p.season || 0}E${p.episode || 0}`) || getStream(pinnedHash)
+    : null;
+  if (pinned?.streamUrl) {
+    console.log(`[resolve] pinned source: ${pinnedHash.slice(0, 10)} (${pinned.engine}) — no new registration`);
+    const pinAbs = new URL(`/api/torrent/stream?infoHash=${pinnedHash}`, base);
+    if (pinned.name) pinAbs.searchParams.set("name", pinned.name);
+    return NextResponse.json({
+      ok: true, engine: pinned.engine, provider: "pinned",
+      imdbId: p.imdbId, type: p.type, season: p.season || null, episode: p.episode || null,
+      infoHash: pinnedHash, title: pinned.name || "Pinned source",
+      candidates: 1, file: pinned.name || "", size: pinned.size || 0,
+      ready: true, streamUrl: pinAbs.toString(), rqbitStreamUrl: pinned.streamUrl,
+    });
+  }
+
   for (const cand of ranked.slice(0, 8)) {
     const abs = new URL(cand.url, base);
     const infoHash = String(abs.searchParams.get("infoHash") || "").toLowerCase();
