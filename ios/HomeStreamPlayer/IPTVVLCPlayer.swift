@@ -27,8 +27,9 @@ struct IPTVVLCPlayer: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         guard let p = context.coordinator.player else { return }
         if seekBy != 0 {
-            let target = Double(p.time) / 1000.0 + seekBy   // VLC time is ms
-            p.time = Int32(max(0, target) * 1000)
+            // VLCKit's time is a VLCTime object; .intValue is milliseconds.
+            let target = Double(p.time.intValue) / 1000.0 + seekBy
+            p.time = VLCTime(int: Int32(max(0, target) * 1000))
             DispatchQueue.main.async { self.seekBy = 0 }
         }
         if isPaused {
