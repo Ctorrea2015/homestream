@@ -29,7 +29,9 @@ function proxy(url, reqHeaders = {}) {
         resolve(res);
       });
       r.on("error", reject);
-      r.on("timeout", () => r.destroy());
+      // Destroy with an error so the promise rejects — plain r.destroy() left
+      // the request hanging forever on a slow provider (player froze).
+      r.on("timeout", () => r.destroy(new Error("Upstream timeout")));
     } catch (e) { reject(e); }
   });
 }

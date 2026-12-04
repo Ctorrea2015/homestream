@@ -18,8 +18,10 @@ export const dynamic = "force-dynamic";
  * GET /api/iptv/hls?index=<n>&seg=<file> — serve a generated segment.
  */
 const SEG_SEC = 4;
-const PLAYLIST_SEC = 20;   // keep ~5 segments
+const PLAYLIST_SEC = 48;   // 12 segments: mobile/LTE needs more than 20s of buffer
 const running = new Map(); // index → { dir, proc, at }
+
+function hlsDir(index) { return path.join(os.tmpdir(), `hs-hls-${index}`); }
 
 async function getChannel(index) {
   let data = null;
@@ -27,11 +29,17 @@ async function getChannel(index) {
   return (data?.channels || [])[index];
 }
 
+async function findFfmpegPath() {
+  const found = await findFfmpeg();
+  return typeof found === "string" ? found : found?.ffmpeg;
+}
+
 function startSegmenter(index, url, ffmpeg) {
-  const dir = path.join(os.tmpdir(), `hs-hls-${index}`);
+  const dir = hlsDir(index);
   nodeFs.mkdirSync(dir, { recursive: true });
   // -re: read at realtime; copy video (no re-encode — H.264 already TV-safe),
-  // cut into segments, rolling playlist.
+  // cut into segments, rolling playlist. append_list keeps MEDIA-SEQUENCE
+  // increasing across ffmpeg restarts so the player never seeks back to seg0.
   const args = [
     "-hide_banner", "-loglevel", "error", "-re",
     // Reconnect on transient network drops (flaky provider streams)
@@ -48,13 +56,27 @@ function startSegmenter(index, url, ffmpeg) {
   // Capture ffmpeg errors — silent failures made channels show a black screen.
   let errBuf = "";
   proc.stderr?.on("data", (d) => { errBuf = (errBuf + d.toString()).slice(-2000); });
-  const entry = { dir, proc, at: Date.now(), lastSegAt: Date.now(), err: () => errBuf };
+  const entry = { dir, proc, at: Date.now(), lastSegAt: Date.now(), startedAt: Date.now(), err: () => errBuf };
   running.set(index, entry);
   proc.on("exit", (code) => {
-    if (running.get(index) === entry) {
-      console.error(`[hls] ffmpeg index=${index} exited code=${code}: ${errBuf.slice(-300)}`);
-      running.delete(index);
-    }
+    if (running.get(index) !== entry) return;
+    console.error(`[hls] ffmpeg index=${index} exited code=${code}: ${errBuf.slice(-300)}`);
+    running.delete(index);
+    // A provider drop must not stall the channel until the player next polls.
+    // Restart in the background immediately (back off if the provider is down)
+    // so the rolling playlist keeps advancing. Only while a viewer is active.
+    if (Date.now() - entry.at > 10 * 60 * 1000) return;
+    const diedFast = Date.now() - entry.startedAt < 10000;
+    const delay = diedFast ? 15000 : 1500;
+    const timer = setTimeout(async () => {
+      if (running.has(index) || Date.now() - entry.at > 10 * 60 * 1000) return;
+      const ff = await findFfmpegPath().catch(() => null);
+      const ch = await getChannel(index);
+      if (!ff || !ch?.url) return;
+      startSegmenter(index, ch.url, ff);
+      console.log(`[hls] index=${index} auto-restarted segmenter after provider drop`);
+    }, delay);
+    timer.unref?.();
   });
   // Idle cap: kill only if NO viewer has fetched the playlist recently. The
   // playlist handler below refreshes entry.at on every request, so an active
@@ -90,15 +112,17 @@ async function hlsHandler(request) {
   if (seg) {
     // Only allow simple segment filenames we generated.
     if (!/^seg\d+\.ts$/.test(seg)) return NextResponse.json({ error: "Bad segment" }, { status: 400 });
+    // Serve from the index's directory even while ffmpeg is restarting. The old
+    // code 404'd whenever the running entry was briefly absent -> player stall.
+    const dir = hlsDir(index);
     const e = running.get(index);
-    if (!e) return NextResponse.json({ error: "No active stream" }, { status: 404 });
-    e.at = Date.now(); // a segment fetch = an active viewer — keep the stream alive
+    if (e) e.at = Date.now(); // a segment fetch = an active viewer
     try {
       // ffmpeg may not have written this segment yet when the player asks for
       // it — wait up to ~3s instead of instantly 404 (which caused black screen).
       let buf = null;
       for (let i = 0; i < 12; i++) {
-        try { buf = await fs.readFile(path.join(e.dir, seg)); break; } catch {}
+        try { buf = await fs.readFile(path.join(dir, seg)); break; } catch {}
         await new Promise((r) => setTimeout(r, 250));
       }
       if (!buf) return NextResponse.json({ error: "Segment not ready" }, { status: 404 });
@@ -114,8 +138,7 @@ async function hlsHandler(request) {
   // still running but slow (long keyframe gaps) must NOT be killed — restarting
   // resets the playlist to seg00000 and AVPlayer loses its place -> freeze.
   if (!e || e.proc.exitCode !== null) {
-    const found = await findFfmpeg();
-    const ffmpeg = typeof found === "string" ? found : found?.ffmpeg;
+    const ffmpeg = await findFfmpegPath().catch(() => null);
     if (!ffmpeg) return NextResponse.json({ error: "ffmpeg not available for HLS segmentation" }, { status: 502 });
     e = startSegmenter(index, ch.url, ffmpeg);
     console.log(`[hls] index=${index} started segmenter`);
@@ -128,8 +151,7 @@ async function hlsHandler(request) {
     console.log(`[hls] segmenter stalled (${index}) — restarting`);
     try { e.proc.kill(); } catch {}
     running.delete(index);
-    const found = await findFfmpeg();
-    const ffmpeg = typeof found === "string" ? found : found?.ffmpeg;
+    const ffmpeg = await findFfmpegPath().catch(() => null);
     if (!ffmpeg) return NextResponse.json({ error: "ffmpeg not available" }, { status: 502 });
     e = startSegmenter(index, ch.url, ffmpeg);
     e.at = Date.now();

@@ -152,7 +152,16 @@ struct JarvisView: View {
         }
         .navigationTitle("Jarvis")
         .sheet(item: $playing) { stream in
-            PlayerView(stream: stream, title: stream.title, resumeKey: "jarvis-\(stream.title)")
+            // Live IPTV needs the live player: the movie player applies a saved
+            // resume position to the rolling HLS window (seek into deleted
+            // segments -> freeze) and dismisses on VLC's .ended event (live HLS
+            // gaps fire .ended -> "it stops"). Torrents keep the movie player.
+            if stream.url.contains("/api/iptv/"),
+               let u = stream.streamURL {
+                IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
+            } else {
+                PlayerView(stream: stream, title: stream.title, resumeKey: "jarvis-\(stream.title)")
+            }
         }
         .task {
             await loadStatus()
