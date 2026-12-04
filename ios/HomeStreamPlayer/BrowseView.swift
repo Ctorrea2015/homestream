@@ -3,16 +3,35 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var settings: Settings
     @State private var tab = 0
+    @State private var showJarvis = false
     var body: some View {
-        TabView(selection: $tab) {
-            BrowseView(type: "movie").tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
-            BrowseView(type: "series").tabItem { Label("Shows", systemImage: "tv.fill") }.tag(1)
-            SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
-            IPTVView().tabItem { Label("Live TV", systemImage: "square.stack.fill") }.tag(3)
-            JarvisView().tabItem { Label("Jarvis", systemImage: "sparkles") }.tag(4)
-            SettingsView().tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(5)
+        ZStack(alignment: .bottomTrailing) {
+            TabView(selection: $tab) {
+                BrowseView(type: "movie").tabItem { Label("Home", systemImage: "house.fill") }.tag(0)
+                BrowseView(type: "series").tabItem { Label("Shows", systemImage: "tv.fill") }.tag(1)
+                SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
+                IPTVView().tabItem { Label("Live TV", systemImage: "square.stack.fill") }.tag(3)
+                SettingsView().tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(4)
+            }
+            .tint(.orange)
+
+            // Floating Jarvis button — available on EVERY screen.
+            Button { showJarvis = true } label: {
+                ZStack {
+                    Circle().fill(Color(red: 0.0, green: 0.92, blue: 1.0).opacity(0.18))
+                        .frame(width: 62, height: 62)
+                        .shadow(color: Color(red: 0.0, green: 0.92, blue: 1.0).opacity(0.6), radius: 12)
+                    Circle().stroke(Color(red: 0.0, green: 0.92, blue: 1.0), lineWidth: 2).frame(width: 62, height: 62)
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 26)).foregroundStyle(Color(red: 0.0, green: 0.92, blue: 1.0))
+                }
+            }
+            .padding(.trailing, 20)
+            .padding(.bottom, 84)   // above the tab bar
         }
-        .tint(.orange)
+        .sheet(isPresented: $showJarvis) {
+            JarvisView()
+        }
     }
 }
 
