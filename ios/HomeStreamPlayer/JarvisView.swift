@@ -208,10 +208,13 @@ struct JarvisView: View {
             Task { await self.ask(text: text) }
         }
         .onChange(of: speech.listening) { listening in
+            // Conversation mode reopens the mic on its own — reset the guard
+            // for the next command (otherwise turn 2 is silently ignored).
+            if listening { voiceHandled = false; return }
             // Fallback: if the final-result callback is missed, use whatever
             // text the recognizer already delivered. voiceHandled prevents a
             // double submit when both paths fire.
-            guard !listening, !voiceHandled else { return }
+            guard !voiceHandled else { return }
             let t = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty else { return }
             voiceHandled = true
