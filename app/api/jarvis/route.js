@@ -32,7 +32,7 @@ export async function POST(request) {
       const { GoogleGenAI } = await import("@google/genai");
       const ai = new GoogleGenAI({ apiKey: cfg.apiKey });
       const contents = [{ role: "user", parts: [{ text: command }] }];
-      const models = [cfg.model, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview"]
+      const models = [cfg.model, "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
         .filter((m, i, a) => m && a.indexOf(m) === i);
       let geminiFailedQuota = false;
       let genError = "";
