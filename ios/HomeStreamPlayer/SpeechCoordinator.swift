@@ -6,6 +6,7 @@ import Speech
 @MainActor
 final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     @Published var transcript = ""
+    @Published var finalText = ""      // set once, after stop — short words like "hi" land here
     @Published var listening = false
     @Published var speaking = false
     @Published var errorText = ""
@@ -15,6 +16,8 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var recognitionTask: SFSpeechRecognitionTask?
     private let audioEngine = AVAudioEngine()
     private let synthesizer = AVSpeechSynthesizer()
+    private var finalDelivered = false
+    private var finalizeTimer: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -44,7 +47,10 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         }
         recognitionTask?.cancel()
         recognitionTask = nil
+        finalizeTimer?.cancel()
+        finalDelivered = false
         transcript = ""
+        finalText = ""
 
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -69,29 +75,43 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
             Task { @MainActor in
                 if let r = result {
                     self.transcript = r.bestTranscription.formattedString
+                    if r.isFinal { self.finish(); return }
                 }
-                if err != nil || result?.isFinal == true {
-                    self.stopListening()
-                }
+                if err != nil { self.finish() }
             }
         }
     }
 
+    /// User tapped stop: end audio but WAIT for the recognizer's final result.
+    /// Grabbing the partial transcript here lost short commands like "hi".
     func stopListening() {
-        // The recognizer's cancel callback calls this again — bail out so we
-        // don't remove a tap twice or re-trigger the submit path.
         if !listening && recognitionTask == nil && recognitionRequest == nil { return }
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        finalizeTimer?.cancel()
+        finalizeTimer = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)   // safety net
+            self.finish()
+        }
+    }
+
+    /// Deliver the final text exactly once and tear down the audio session.
+    private func finish() {
+        guard !finalDelivered else { return }
+        finalDelivered = true
+        finalizeTimer?.cancel(); finalizeTimer = nil
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
         }
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
         let task = recognitionTask
-        recognitionTask = nil       // clear before cancel → reentrant call bails out
+        recognitionTask = nil       // clear before cancel → reentrant callback bails
         task?.cancel()
         listening = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        transcript = ""
+        if !text.isEmpty { finalText = text }
     }
 
     /// Jarvis speaks the reply aloud.

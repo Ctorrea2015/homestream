@@ -93,12 +93,8 @@ struct JarvisView: View {
                         HStack(spacing: 10) {
                             Button {
                                 Task {
-                                    if speech.listening {
-                                        speech.stopListening()
-                                        submitVoice()   // submit explicitly — don't rely on onChange
-                                    } else {
-                                        await speech.startListening()
-                                    }
+                                    if speech.listening { speech.stopListening() }
+                                    else { await speech.startListening() }
                                 }
                             } label: {
                                 Label(speech.listening ? "LISTENING" : "VOICE INPUT",
@@ -174,9 +170,13 @@ struct JarvisView: View {
             await loadStatus()
             refreshStats()
         }
-        .onChange(of: speech.listening) { listening in
-            // Auto-final recognition (user paused talking) ends here.
-            if !listening { submitVoice() }
+        .onChange(of: speech.finalText) { text in
+            // Submitted only after the recognizer's FINAL result — a quick
+            // "hi" isn't lost while its partial transcript is still empty.
+            guard !text.isEmpty else { return }
+            speech.finalText = ""
+            command = ""
+            Task { await self.ask(text: text) }
         }
     }
 
@@ -205,16 +205,6 @@ struct JarvisView: View {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             refreshStats()
         }
-    }
-
-    /// Voice text goes straight to the model. Copying it into the input box and
-    /// waiting for the user to hit EXECUTE was the old, broken path.
-    func submitVoice() {
-        let text = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        speech.transcript = ""      // clear so a second stop can't resubmit it
-        command = ""                // spoken text is sent directly — never pasted in the box
-        Task { await self.ask(text: text) }
     }
 
     func ask(text override: String? = nil) async {
