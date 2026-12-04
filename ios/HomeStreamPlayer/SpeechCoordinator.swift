@@ -78,12 +78,18 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     }
 
     func stopListening() {
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
+        // The recognizer's cancel callback calls this again — bail out so we
+        // don't remove a tap twice or re-trigger the submit path.
+        if !listening && recognitionTask == nil && recognitionRequest == nil { return }
+        if audioEngine.isRunning {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
         recognitionRequest?.endAudio()
         recognitionRequest = nil
-        recognitionTask?.cancel()
-        recognitionTask = nil
+        let task = recognitionTask
+        recognitionTask = nil       // clear before cancel → reentrant call bails out
+        task?.cancel()
         listening = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

@@ -92,7 +92,14 @@ struct JarvisView: View {
 
                         HStack(spacing: 10) {
                             Button {
-                                Task { if speech.listening { speech.stopListening() } else { await speech.startListening() } }
+                                Task {
+                                    if speech.listening {
+                                        speech.stopListening()
+                                        submitVoice()   // submit explicitly — don't rely on onChange
+                                    } else {
+                                        await speech.startListening()
+                                    }
+                                }
                             } label: {
                                 Label(speech.listening ? "LISTENING" : "VOICE INPUT",
                                       systemImage: speech.listening ? "mic.slash.fill" : "mic.fill")
@@ -168,10 +175,8 @@ struct JarvisView: View {
             refreshStats()
         }
         .onChange(of: speech.listening) { listening in
-            if !listening && !speech.transcript.isEmpty {
-                command = speech.transcript
-                Task { await ask() }
-            }
+            // Auto-final recognition (user paused talking) ends here.
+            if !listening { submitVoice() }
         }
     }
 
@@ -202,8 +207,18 @@ struct JarvisView: View {
         }
     }
 
-    func ask() async {
-        let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Voice text goes straight to the model. Copying it into the input box and
+    /// waiting for the user to hit EXECUTE was the old, broken path.
+    func submitVoice() {
+        let text = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        speech.transcript = ""      // clear so a second stop can't resubmit it
+        command = text
+        Task { await self.ask(text: text) }
+    }
+
+    func ask(text override: String? = nil) async {
+        let text = (override ?? command).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         busy = true; error = ""; reply = ""; steps = []
         let result = await API(base: settings.base).jarvis(text)
