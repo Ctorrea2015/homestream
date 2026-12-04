@@ -300,10 +300,26 @@ async function resolve(request, body) {
           await new Promise((r) => setTimeout(r, 1500)); // brief grace for peers to connect
           const peers = await rqPeerCount(rid, host);
           if (peers.live === 0) {
-            console.log(`[resolve] ${infoHash.slice(0, 10)} 0 peers on ${engine} — dead source, skipping instantly`);
-            errors.push(`${infoHash.slice(0, 10)}: 0 peers (${engine}) — skipping`);
-            continue; // next ranked candidate — no byte-wait needed
-          }
+            // A FINISHED torrent has 0 peers (everyone dropped off) but ALL its
+            // data — that's the FASTEST possible source. Check before rejecting.
+            let complete = false;
+            try {
+              const h = host || "http://127.0.0.1:3030";
+              const st = await (await fetch(`${h}/torrents/${rid}/stats/v1`, {
+                signal: AbortSignal.timeout(5000),
+              })).json().catch(() => null);
+              const total = Number(st?.total_bytes || 0);
+              const got = Number(st?.progress_bytes || st?.snapshot?.downloaded_and_checked_bytes || 0);
+              complete = total > 0 && got >= total * 0.98;
+            } catch {}
+            if (complete) {
+              console.log(`[resolve] ${infoHash.slice(0, 10)} 0 peers but FULLY DOWNLOADED — serving from disk`);
+            } else {
+              console.log(`[resolve] ${infoHash.slice(0, 10)} 0 peers on ${engine} — dead source, skipping instantly`);
+              errors.push(`${infoHash.slice(0, 10)}: 0 peers (${engine}) — skipping`);
+              continue; // next ranked candidate — no byte-wait needed
+            }
+          } else {
           flowOk = await rqWaitForData(rid, infoHash, 8000, host);
           if (!flowOk) {
             console.log(`[resolve] ${infoHash.slice(0, 10)} loaded on ${engine} but no bytes in 8s — dead source, trying next`);
@@ -311,6 +327,7 @@ async function resolve(request, body) {
             continue; // next ranked candidate
           } else {
             console.log(`[resolve] ${infoHash.slice(0, 10)} first bytes confirmed on ${engine} (${peers.live} peers)`);
+          }
           }
         }
       }
