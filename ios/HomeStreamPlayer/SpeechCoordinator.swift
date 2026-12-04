@@ -117,11 +117,18 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     /// Jarvis speaks the reply aloud.
     func speak(_ text: String) {
         guard !text.isEmpty else { return }
+        // Voice input leaves the session in .record and deactivated. Without
+        // an active playback session the synthesizer produces NO sound.
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
+        try? session.setActive(true, options: .notifyOthersOnDeactivation)
         synthesizer.stopSpeaking(at: .immediate)
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+            ?? AVSpeechSynthesisVoice(language: "en")
         utterance.rate = 0.52
         utterance.pitchMultiplier = 1.05
+        utterance.volume = 1.0
         synthesizer.speak(utterance)
         speaking = true
     }

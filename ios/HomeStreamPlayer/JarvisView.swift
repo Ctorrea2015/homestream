@@ -125,6 +125,9 @@ struct JarvisView: View {
                                 Text("// RESPONSE").font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
                                 Spacer()
                                 if !reply.isEmpty {
+                                    if speech.speaking {
+                                        Text("SPEAKING").font(.caption2.bold()).foregroundStyle(cyan)
+                                    }
                                     Button { speech.speak(reply) } label: { Image(systemName: "speaker.wave.2.fill") }
                                     Button { speech.stopSpeaking() } label: { Image(systemName: "speaker.slash.fill") }
                                 }
