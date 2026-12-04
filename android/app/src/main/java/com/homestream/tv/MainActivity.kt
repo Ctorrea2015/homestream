@@ -22,6 +22,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         Settings.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // browsing won't trigger screensaver either
+        handleJarvisIntent(intent)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF0B0B0F.toInt()) }
 
         val brand = TextView(this).apply {
@@ -164,5 +165,18 @@ class MainActivity : Activity() {
                     }
                 }
             }.setNegativeButton("Cancel", null).show()
+    }
+
+    /** Jarvis deep link: homestream://play?url=<stream>&title=<name> */
+    private fun handleJarvisIntent(i: Intent?) {
+        val data = i?.data ?: return
+        if (data.scheme != "homestream" || data.host != "play") return
+        val url = data.getQueryParameter("url") ?: return
+        val title = data.getQueryParameter("title") ?: "Jarvis"
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        // PlayerActivity uses a static pendingUrl; set it through its open()
+        // by posting on the UI thread so the player starts on launch.
+        runOnUiThread { PlayerActivity.open(this, url, title) }
+        intent = Intent()  // consume so rotation doesn't replay
     }
 }

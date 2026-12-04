@@ -123,6 +123,23 @@ struct API {
         return Stream(title: r.title ?? "Auto", url: u, behaviorHints: nil)
     }
 
+    /// Jarvis — natural language command to the Pi's AI agent.
+    func jarvis(_ command: String) async -> (reply: String, steps: [String], error: String?) {
+        var req = URLRequest(url: base.appendingPathComponent("/api/jarvis"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["command": command])
+        guard let (data, res) = try? await URLSession.shared.data(for: req),
+              let code = (res as? HTTPURLResponse)?.statusCode else {
+            return ("", [], "Couldn't reach HomeStream")
+        }
+        struct R: Decodable { let reply: String?; let steps: [S]?; let error: String?; struct S: Decodable { let name: String?; let ok: Bool?; let detail: String? } }
+        let r = (try? JSONDecoder().decode(R.self, from: data))
+        if code != 200 { return ("", [], r?.error ?? "HTTP \(code)") }
+        let lines = (r?.steps ?? []).map { s in "\(s.ok == true ? "✅" : "⚠️") \(s.name ?? "")\(s.detail.map { " — \($0)" } ?? "")" }
+        return (r?.reply ?? "Done.", lines, nil)
+    }
+
     struct Programme: Decodable, Hashable {
         let s: Double?
         let e: Double?
