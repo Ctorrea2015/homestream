@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Jarvis — talk to your HomeStream AI agent on the Pi.
+/// Jarvis HUD — Stark-industry style console with live Pi stats and voice control.
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
     @StateObject private var speech = SpeechCoordinator()
@@ -11,150 +11,235 @@ struct JarvisView: View {
     @State private var busy = false
     @State private var autoSpeak = true
     @State private var playing: API.Stream?
+    @State private var stats: API.SystemStats?
+    @State private var status: [String: Bool] = [:]
+    @State private var phase = false
+    @State private var toolsExpanded = false
 
-    private let suggestions = [
-        "Jarvis, play Fear Factor",
-        "Jarvis, turn on the projector",
-        "Jarvis, play Titanic on the TV",
-        "Jarvis, turn off the projector",
-    ]
+    private let cyan = Color(red: 0.0, green: 0.92, blue: 1.0)
 
     var body: some View {
-        NavigationStack {
+        ZStack {
+            Color(red: 0.01, green: 0.04, blue: 0.07).ignoresSafeArea()
+            // faint grid
+            VStack(spacing: 0) { ForEach(0..<28, id: \.self) { _ in
+                Rectangle().fill(cyan.opacity(0.035)).frame(height: 1)
+            }}.ignoresSafeArea()
+
             ScrollView {
-                VStack(spacing: 18) {
-                    // Hero with a talking indicator
-                    VStack(spacing: 8) {
-                        ZStack {
-                            Circle().fill(Color.red.opacity(speech.listening || speech.speaking ? 0.3 : 0.15))
-                                .frame(width: 90, height: 90)
-                            Image(systemName: speech.listening ? "mic.fill" : (speech.speaking ? "waveform" : "sparkles"))
-                                .font(.system(size: 40)).foregroundStyle(.red)
+                VStack(spacing: 16) {
+                    // ── Header ─────────────────────────────────────────
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("J.A.R.V.I.S.").font(.system(.title3, design: .monospaced)).bold().foregroundStyle(cyan)
+                            Text("HomeStream command interface").font(.caption2).foregroundStyle(cyan.opacity(0.6))
                         }
-                        Text(speech.listening ? "Listening…" : (speech.speaking ? "Jarvis is speaking…" : "Jarvis"))
-                            .font(.title).bold()
-                        Text("Your HomeStream AI assistant").font(.subheadline).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(stats?.ip ?? "—").font(.caption2.monospacedDigit()).foregroundStyle(cyan.opacity(0.7))
                     }
-                    .padding(.top, 20)
+                    .padding(.horizontal)
 
-                    // Voice button + command input
-                    VStack(spacing: 10) {
-                        Button {
-                            Task {
-                                if speech.listening { speech.stopListening() }
-                                else { await speech.startListening() }
-                            }
-                        } label: {
-                            Label(speech.listening ? "Stop listening" : "🎤 Talk to Jarvis",
-                                  systemImage: speech.listening ? "mic.slash.fill" : "mic.fill")
-                                .frame(maxWidth: .infinity)
+                    // ── Animated core ──────────────────────────────────
+                    ZStack {
+                        ForEach(0..<4, id: \.self) { i in
+                            Circle()
+                                .stroke(cyan.opacity(0.10 + Double(i) * 0.05), lineWidth: 1)
+                                .frame(width: 150 + CGFloat(i * 34), height: 150 + CGFloat(i * 34))
+                                .rotationEffect(.degrees(phase ? (i % 2 == 0 ? 360 : -360) : 0))
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(speech.listening ? .red : .orange)
+                        Circle().stroke(cyan.opacity(0.5), lineWidth: 2)
+                            .frame(width: 110, height: 110)
+                        ZStack {
+                            Circle().fill(cyan.opacity(0.12)).frame(width: 96, height: 96)
+                            Image(systemName: speech.listening ? "mic.fill" : (speech.speaking ? "waveform" : "sparkles"))
+                                .font(.system(size: 36)).foregroundStyle(cyan)
+                        }
+                    }
+                    .frame(height: 230)
+                    .onAppear { withAnimation(.linear(duration: 18).repeatForever(autoreverses: false)) { phase = true } }
 
-                        // Live transcript while listening
+                    // ── Live stat rings ─────────────────────────────────
+                    HStack(spacing: 14) {
+                        StatRing(label: "CPU", value: Double(stats?.cpu ?? 0), max: 100, text: "\(stats?.cpu ?? 0)%", cyan: cyan)
+                        StatRing(label: "RAM", value: Double(stats?.ramUsedGB ?? 0), max: Double(stats?.ramTotalGB ?? 1),
+                                 text: "\(stats?.ramUsedGB ?? 0)/\(stats?.ramTotalGB ?? 0)G", cyan: cyan)
+                        StatRing(label: "DISK", value: Double(stats?.diskFreeGB ?? 0), max: 120,
+                                 text: "\(stats?.diskFreeGB ?? 0)G", cyan: cyan)
+                    }
+                    .padding(.horizontal)
+
+                    // ── Tool status ─────────────────────────────────────
+                    HStack(spacing: 8) {
+                        StatusPill(name: "ENGINE", on: true, cyan: cyan)
+                        StatusPill(name: "GEMINI", on: status["configured"] ?? false, cyan: cyan)
+                        StatusPill(name: "LOCAL AI", on: status["ollama"] ?? false, cyan: cyan)
+                        StatusPill(name: "PROJECTOR", on: status["broadlink"] ?? false, cyan: cyan)
+                        StatusPill(name: "FIRE TV", on: status["firetv"] ?? false, cyan: cyan)
+                    }
+                    .padding(.horizontal)
+
+                    // ── Console ─────────────────────────────────────────
+                    VStack(spacing: 10) {
+                        HStack {
+                            Image(systemName: "chevron.right").foregroundStyle(cyan)
+                            TextField("Issue a command…", text: $command)
+                                .textFieldStyle(.plain).foregroundStyle(cyan).font(.system(.body, design: .monospaced))
+                                .submitLabel(.go).onSubmit { Task { await ask() } }
+                        }
+                        .padding(12).background(cyan.opacity(0.07)).cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(cyan.opacity(0.25), lineWidth: 1))
+
+                        HStack(spacing: 10) {
+                            Button {
+                                Task { if speech.listening { speech.stopListening() } else { await speech.startListening() } }
+                            } label: {
+                                Label(speech.listening ? "LISTENING" : "VOICE INPUT",
+                                      systemImage: speech.listening ? "mic.slash.fill" : "mic.fill")
+                                    .font(.caption.bold()).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered).tint(cyan)
+
+                            Button { Task { await ask() } } label: {
+                                if busy { ProgressView().tint(cyan).frame(maxWidth: .infinity) }
+                                else { Label("EXECUTE", systemImage: "paperplane.fill").font(.caption.bold()).frame(maxWidth: .infinity) }
+                            }
+                            .buttonStyle(.borderedProminent).tint(cyan)
+                            .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
                         if !speech.transcript.isEmpty && speech.listening {
-                            Text(speech.transcript).font(.subheadline).foregroundStyle(.secondary)
+                            Text("> \(speech.transcript)").font(.caption.monospaced()).foregroundStyle(cyan.opacity(0.8))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-
-                        TextField("Or type a command…", text: $command)
-                            .textFieldStyle(.roundedBorder)
-                            .submitLabel(.go)
-                            .onSubmit { Task { await ask() } }
-
-                        HStack {
-                            Button {
-                                Task { await ask() }
-                            } label: {
-                                if busy { ProgressView().tint(.white).frame(maxWidth: .infinity) }
-                                else { Label("Ask Jarvis", systemImage: "paperplane.fill").frame(maxWidth: .infinity) }
-                            }
-                            .buttonStyle(.borderedProminent).tint(.red)
-                            .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
-
-                            Toggle("Speak replies", isOn: $autoSpeak)
-                                .toggleStyle(.button).font(.caption)
-                        }
                     }
                     .padding(.horizontal)
 
-                    // Suggestions
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Try saying").font(.headline)
-                        ForEach(suggestions, id: \.self) { s in
-                            Button { command = s; Task { await ask() } } label: {
-                                Text(s).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    // Error
-                    if !speech.errorText.isEmpty {
-                        Text(speech.errorText).font(.caption).foregroundStyle(.red).padding(.horizontal)
-                    }
-
-                    // Response — with a replay button
+                    // ── Output ──────────────────────────────────────────
                     if !reply.isEmpty || !error.isEmpty || !steps.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text("Jarvis").font(.headline)
+                                Text("// RESPONSE").font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
                                 Spacer()
                                 if !reply.isEmpty {
-                                    Button { speech.speak(reply) } label: {
-                                        Image(systemName: "speaker.wave.2.fill")
-                                    }
-                                    Button { speech.stopSpeaking() } label: {
-                                        Image(systemName: "speaker.slash.fill")
-                                    }
+                                    Button { speech.speak(reply) } label: { Image(systemName: "speaker.wave.2.fill") }
+                                    Button { speech.stopSpeaking() } label: { Image(systemName: "speaker.slash.fill") }
                                 }
                             }
-                            if !error.isEmpty { Text(error).foregroundStyle(.red).font(.subheadline) }
-                            if !reply.isEmpty { Text(reply).font(.body) }
+                            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
+                            if !reply.isEmpty { Text(reply).font(.callout.monospaced()).foregroundStyle(cyan) }
                             ForEach(steps, id: \.self) { line in
-                                Text(line).font(.caption).foregroundStyle(.secondary)
+                                Text(line).font(.caption2.monospaced()).foregroundStyle(cyan.opacity(0.7))
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(12).background(cyan.opacity(0.05)).cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(cyan.opacity(0.2), lineWidth: 1))
                         .padding(.horizontal)
                     }
+
+                    // ── Quick commands ──────────────────────────────────
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("// QUICK COMMANDS").font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
+                        ForEach(["Jarvis, play The Hunchback", "Jarvis, play Titanic", "Jarvis, turn on the projector"], id: \.self) { s in
+                            Button { command = s; Task { await ask() } } label: {
+                                Text(s).font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading)
+                            }.buttonStyle(.plain).foregroundStyle(cyan.opacity(0.85))
+                        }
+                    }
+                    .padding(.horizontal).padding(.bottom, 20)
                 }
             }
-            .navigationTitle("Jarvis")
-            .sheet(item: $playing) { stream in
-                PlayerView(stream: stream, title: stream.title, resumeKey: "jarvis-\(stream.title)")
+        }
+        .navigationTitle("Jarvis")
+        .sheet(item: $playing) { stream in
+            PlayerView(stream: stream, title: stream.title, resumeKey: "jarvis-\(stream.title)")
+        }
+        .task {
+            await loadStatus()
+            refreshStats()
+        }
+        .onChange(of: speech.listening) { listening in
+            if !listening && !speech.transcript.isEmpty {
+                command = speech.transcript
+                Task { await ask() }
             }
-            .onChange(of: speech.listening) { listening in
-                if !listening && !speech.transcript.isEmpty {
-                    command = speech.transcript
-                    Task { await ask() }
-                }
-            }
+        }
+    }
+
+    func loadStatus() async {
+        struct S: Decodable {
+            let configured: Bool?
+            let broadlink: Bool?
+            let firetv: Bool?
+            let ollama: O?
+            struct O: Decodable { let enabled: Bool? }
+        }
+        guard let (data, res) = try? await URLSession.shared.data(from: settings.base.appendingPathComponent("/api/jarvis")),
+              (res as? HTTPURLResponse)?.statusCode == 200,
+              let s = try? JSONDecoder().decode(S.self, from: data) else { return }
+        status = [
+            "configured": s.configured ?? false,
+            "ollama": s.ollama?.enabled ?? false,
+            "broadlink": s.broadlink ?? false,
+            "firetv": s.firetv ?? false,
+        ]
+    }
+
+    func refreshStats() {
+        Task {
+            stats = await API(base: settings.base).systemStats()
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            refreshStats()
         }
     }
 
     func ask() async {
         let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        busy = true
-        error = ""
-        reply = ""
-        steps = []
+        busy = true; error = ""; reply = ""; steps = []
         let result = await API(base: settings.base).jarvis(text)
-        reply = result.reply
-        steps = result.steps
-        error = result.error ?? ""
+        reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
-        // If Jarvis started a movie, open it right here on the iPhone.
-        if let url = result.streamURL, let streamURL = URL(string: url) {
-            let stream = API.Stream(title: result.streamTitle ?? "Jarvis", url: streamURL.absoluteString, behaviorHints: nil)
-            playing = stream
+        if let url = result.streamURL, let u = URL(string: url) {
+            playing = API.Stream(title: result.streamTitle ?? "Jarvis", url: u.absoluteString, behaviorHints: nil)
             steps.append("▶ Playing on this iPhone")
         }
         if autoSpeak && error.isEmpty { speech.speak(reply) }
+    }
+}
+
+// MARK: - HUD components
+
+struct StatRing: View {
+    let label: String
+    let value: Double
+    let max: Double
+    let text: String
+    let cyan: Color
+    var body: some View {
+        VStack(spacing: 2) {
+            ZStack {
+                Circle().stroke(cyan.opacity(0.15), lineWidth: 6)
+                Circle().trim(from: 0, to: CGFloat(min(max(0, value / max(1, max)), 1)))
+                    .stroke(cyan, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(text).font(.caption2.monospacedDigit()).foregroundStyle(cyan)
+            }
+            .frame(width: 78, height: 78)
+            Text(label).font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
+        }
+    }
+}
+
+struct StatusPill: View {
+    let name: String
+    let on: Bool
+    let cyan: Color
+    var body: some View {
+        Text(name).font(.caption2.bold())
+            .padding(.horizontal, 7).padding(.vertical, 4)
+            .foregroundStyle(on ? cyan : .gray)
+            .background((on ? cyan : .gray).opacity(on ? 0.14 : 0.08))
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke((on ? cyan : .gray).opacity(0.35), lineWidth: 1))
     }
 }

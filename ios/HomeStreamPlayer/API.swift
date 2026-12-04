@@ -123,6 +123,20 @@ struct API {
         return Stream(title: r.title ?? "Auto", url: u, behaviorHints: nil)
     }
 
+    struct SystemStats: Decodable {
+        let cpu: Int
+        let ramUsedGB: Double
+        let ramTotalGB: Double
+        let diskFreeGB: Int
+        let uptimeHours: Int
+        let ip: String?
+    }
+    func systemStats() async -> SystemStats? {
+        guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/system/stats")),
+              (res as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(SystemStats.self, from: data)
+    }
+
     /// Jarvis — natural language command to the Pi's AI agent.
     /// Returns the reply, tool steps, and any stream URL from play_movie so the
     /// iPhone can open the player directly ("Jarvis, play X" plays here).
