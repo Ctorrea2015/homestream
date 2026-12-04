@@ -11,6 +11,7 @@ struct JarvisView: View {
     @State private var busy = false
     @State private var autoSpeak = true
     @State private var playing: API.Stream?
+    @State private var voiceHandled = false
     @State private var stats: API.SystemStats?
     @State private var status: [String: Bool] = [:]
     @State private var phase = false
@@ -94,7 +95,7 @@ struct JarvisView: View {
                             Button {
                                 Task {
                                     if speech.listening { speech.stopListening() }
-                                    else { await speech.startListening() }
+                                    else { voiceHandled = false; await speech.startListening() }
                                 }
                             } label: {
                                 Label(speech.listening ? "LISTENING" : "VOICE INPUT",
@@ -148,6 +149,9 @@ struct JarvisView: View {
                                 Text(s).font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading)
                             }.buttonStyle(.plain).foregroundStyle(cyan.opacity(0.85))
                         }
+                        Text("// VOICE v2 · FINAL RESULT + FALLBACK")
+                            .font(.caption2.monospaced()).foregroundStyle(cyan.opacity(0.35))
+                            .padding(.top, 8)
                     }
                     .padding(.horizontal).padding(.bottom, 20)
                 }
@@ -173,10 +177,23 @@ struct JarvisView: View {
         .onChange(of: speech.finalText) { text in
             // Submitted only after the recognizer's FINAL result — a quick
             // "hi" isn't lost while its partial transcript is still empty.
-            guard !text.isEmpty else { return }
+            guard !text.isEmpty, !voiceHandled else { return }
+            voiceHandled = true
             speech.finalText = ""
             command = ""
             Task { await self.ask(text: text) }
+        }
+        .onChange(of: speech.listening) { listening in
+            // Fallback: if the final-result callback is missed, use whatever
+            // text the recognizer already delivered. voiceHandled prevents a
+            // double submit when both paths fire.
+            guard !listening, !voiceHandled else { return }
+            let t = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty else { return }
+            voiceHandled = true
+            speech.transcript = ""
+            command = ""
+            Task { await self.ask(text: t) }
         }
     }
 
