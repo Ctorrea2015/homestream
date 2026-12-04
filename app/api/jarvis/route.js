@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { jarvisConfig, JARVIS_TOOLS, runTool } from "@/lib/jarvis";
+import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat } from "@/lib/jarvis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,95 +23,105 @@ export async function POST(request) {
   // LAN IP for TV) — never 127.0.0.1, which the client can't reach.
   const reqHost = request.headers.get("host") || "";
   if (reqHost) cfg.serverBase = `http://${reqHost}`;
-  if (!cfg.apiKey) {
-    return NextResponse.json({
-      error: "Gemini API key not configured — set GEMINI_API_KEY env or .data/jarvis.json",
-    }, { status: 503 });
-  }
+  const toolCalls = [];
+  const steps = [];
 
-  let GoogleGenAI;
-  try {
-    ({ GoogleGenAI } = await import("@google/genai"));
-  } catch {
-    return NextResponse.json({ error: "@google/genai not installed — run npm install on the Pi" }, { status: 503 });
-  }
+  // Shared state below is used by both providers.
+  if (cfg.apiKey) {
+    try {
+      const { GoogleGenAI } = await import("@google/genai");
+      const ai = new GoogleGenAI({ apiKey: cfg.apiKey });
+      const contents = [{ role: "user", parts: [{ text: command }] }];
+      const models = [cfg.model, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview"]
+        .filter((m, i, a) => m && a.indexOf(m) === i);
+      let geminiFailedQuota = false;
+      let genError = "";
 
-  try {
-    const ai = new GoogleGenAI({ apiKey: cfg.apiKey });
-    // Conversation history for the function-calling loop.
-    const contents = [{ role: "user", parts: [{ text: command }] }];
-    const toolCalls = [];
-    const steps = [];
-    // Fallback chain: if the primary model is overloaded (503 UNAVAILABLE),
-    // try lighter models automatically instead of going silent.
-    const models = [cfg.model, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview"]
-      .filter((m, i, a) => m && a.indexOf(m) === i);
-    let activeModel = models[0];
-
-    for (let turn = 0; turn < 6; turn++) {
-      let res = null;
-      let genError = null;
-      for (const model of models) {
-        try {
-          res = await ai.models.generateContent({
-            model, contents, config: { tools: JARVIS_TOOLS },
-          });
-          activeModel = model;
-          break;
-        } catch (e) {
-          const msg = String(e?.message || e);
-          genError = msg;
-          if (/503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|QUOTA|quota|high demand|overload|rate limit/i.test(msg)) {
-            console.log(`[jarvis] model ${model} unavailable/quota (${msg.slice(0, 80)}), trying next`);
-            continue; // try fallback model
+      for (let turn = 0; turn < 6; turn++) {
+        let res = null;
+        for (const model of models) {
+          try {
+            res = await ai.models.generateContent({ model, contents, config: { tools: JARVIS_TOOLS } });
+            break;
+          } catch (e) {
+            genError = String(e?.message || e);
+            if (/503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|QUOTA|quota|high demand|overload|rate limit/i.test(genError)) {
+              console.log(`[jarvis] ${model} unavailable/quota — trying next`);
+              continue;
+            }
+            throw e;
           }
-          throw e; // non-overload error — don't mask it
+        }
+        if (!res) { geminiFailedQuota = true; break; }  // fall through to Ollama
+
+        const parts = res?.candidates?.[0]?.content?.parts || [];
+        const calls = parts.filter((p) => p.functionCall).map((p) => ({
+          name: p.functionCall.name, args: p.functionCall.args,
+          thoughtSignature: p.thoughtSignature,
+        }));
+        const text = parts.filter((p) => p.text).map((p) => p.text).join("\n").trim();
+        if (!calls.length) {
+          return NextResponse.json({ ok: true, reply: text || "Done.", steps, toolCalls, provider: "gemini" });
+        }
+        // Gemini 3.x requires original parts (with thoughtSignature) back.
+        contents.push({ role: "model", parts });
+        const responses = [];
+        for (const c of calls) {
+          console.log(`[jarvis] tool ${c.name} ${JSON.stringify(c.args || {}).slice(0, 160)}`);
+          const result = await runTool(c.name, c.args || {}, cfg);
+          toolCalls.push({ name: c.name, args: c.args || {}, result });
+          steps.push({ name: c.name, ok: !!result.ok, detail: result.error || result.output || "" });
+          const p = {
+            functionResponse: { name: c.name, response: { ok: !!result.ok, ...result } },
+          };
+          if (c.thoughtSignature) p.thoughtSignature = c.thoughtSignature;
+          responses.push(p);
+        }
+        contents.push({ role: "user", parts: responses });
+      }
+      if (!geminiFailedQuota) {
+        return NextResponse.json({ ok: true, reply: "I ran your request but hit the step limit.", steps, toolCalls, provider: "gemini" });
+      }
+      console.log(`[jarvis] Gemini quota exhausted (${genError.slice(0, 80)}) — falling back to local Ollama`);
+    } catch (e) {
+      // Non-quota Gemini errors still fall back to Ollama when available.
+      console.log(`[jarvis] Gemini error (${String(e).slice(0, 80)}) — trying local Ollama`);
+    }
+  }
+
+  // ---- Ollama local fallback (zero quota, offline) -----------------------
+  if (cfg.ollama.enabled) {
+    try {
+      const messages = [{ role: "user", content: command }];
+      for (let turn = 0; turn < 6; turn++) {
+        const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
+        if (out.text && !out.calls.length) {
+          return NextResponse.json({ ok: true, reply: out.text, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
+        }
+        if (!out.calls.length) break;
+        // Pass the assistant message (with tool_calls) back verbatim, then results.
+        messages.push(out.rawMessage);
+        for (const c of out.calls) {
+          const result = await runTool(c.name, c.args || {}, cfg);
+          toolCalls.push({ name: c.name, args: c.args || {}, result });
+          steps.push({ name: c.name, ok: !!result.ok, detail: result.error || result.output || "" });
+          messages.push({
+            role: "tool",
+            name: c.name,
+            content: JSON.stringify({ ok: !!result.ok, ...result }).slice(0, 4000),
+          });
         }
       }
-      if (!res) {
-        return NextResponse.json({ error: `All models unavailable: ${genError?.slice(0, 150)}` }, { status: 503 });
-      }
-      const cand = res?.candidates?.[0];
-      const parts = cand?.content?.parts || [];
-      const calls = parts.filter((p) => p.functionCall);
-      const text = parts.filter((p) => p.text).map((p) => p.text).join("\n").trim();
-
-      if (!calls.length) {
-        return NextResponse.json({
-          ok: true, reply: text || "Done.", steps, toolCalls,
-        });
-      }
-
-      // Gemini 3.x requires the model's ORIGINAL parts (with thoughtSignature)
-      // to be passed back verbatim — rebuilding just {functionCall} makes the
-      // next turn fail with "function call is missing a thought_signature".
-      contents.push({ role: "model", parts });
-      const responses = [];
-      for (const c of calls) {
-        const { name, args } = c.functionCall;
-        console.log(`[jarvis] tool ${name} ${JSON.stringify(args || {}).slice(0, 160)}`);
-        const result = await runTool(name, args || {}, cfg);
-        toolCalls.push({ name, args: args || {}, result });
-        steps.push({ name, ok: !!result.ok, detail: result.error || result.output || "" });
-        const respPart = {
-          functionResponse: {
-            name,
-            response: { ok: !!result.ok, ...result },
-          },
-        };
-        // The signature must also ride on the function-response part.
-        if (c.thoughtSignature) respPart.thoughtSignature = c.thoughtSignature;
-        responses.push(respPart);
-      }
-      contents.push({ role: "user", parts: responses });
+      return NextResponse.json({ ok: true, reply: "Done (local model).", steps, toolCalls, provider: "ollama" });
+    } catch (e) {
+      console.error("[jarvis] Ollama failed:", String(e?.stack || e).slice(0, 300));
+      return NextResponse.json({
+        error: `Gemini quota exhausted and local Ollama failed: ${String(e?.message || e).slice(0, 150)}. Install: ollama pull ${cfg.ollama.model}`,
+      }, { status: 503 });
     }
-    return NextResponse.json({
-      ok: true, reply: "I ran your request but hit the step limit.", steps, toolCalls,
-    });
-  } catch (e) {
-    console.error("[jarvis] error:", String(e?.stack || e).slice(0, 400));
-    return NextResponse.json({ error: String(e?.message || e).slice(0, 200) }, { status: 500 });
   }
+
+  return NextResponse.json({ error: "No AI backend available (no Gemini key, Ollama disabled)" }, { status: 503 });
 }
 
 export async function GET() {
@@ -121,6 +131,7 @@ export async function GET() {
     configured: !!cfg.apiKey,
     model: cfg.model,
     tools: ["play_movie", "projector_power", "firetv_play"],
+    ollama: { enabled: cfg.ollama.enabled, model: cfg.ollama.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
   });
