@@ -10,6 +10,7 @@ struct JarvisView: View {
     @State private var error = ""
     @State private var busy = false
     @State private var autoSpeak = true
+    @State private var playing: API.Stream?
 
     private let suggestions = [
         "Jarvis, play Fear Factor",
@@ -124,6 +125,9 @@ struct JarvisView: View {
                 }
             }
             .navigationTitle("Jarvis")
+            .sheet(item: $playing) { stream in
+                PlayerView(stream: stream, title: stream.title, resumeKey: "jarvis-\(stream.title)")
+            }
             .onChange(of: speech.listening) { listening in
                 if !listening && !speech.transcript.isEmpty {
                     command = speech.transcript
@@ -145,6 +149,12 @@ struct JarvisView: View {
         steps = result.steps
         error = result.error ?? ""
         busy = false
+        // If Jarvis started a movie, open it right here on the iPhone.
+        if let url = result.streamURL, let streamURL = URL(string: url) {
+            let stream = API.Stream(title: result.streamTitle ?? "Jarvis", url: streamURL.absoluteString, behaviorHints: nil)
+            playing = stream
+            steps.append("▶ Playing on this iPhone")
+        }
         if autoSpeak && error.isEmpty { speech.speak(reply) }
     }
 }

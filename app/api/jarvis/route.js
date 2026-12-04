@@ -19,6 +19,10 @@ export async function POST(request) {
   if (!command) return NextResponse.json({ error: "Provide a command" }, { status: 400 });
 
   const cfg = await jarvisConfig();
+  // Build stream URLs for the device that asked (Tailscale IP for iPhone,
+  // LAN IP for TV) — never 127.0.0.1, which the client can't reach.
+  const reqHost = request.headers.get("host") || "";
+  if (reqHost) cfg.serverBase = `http://${reqHost}`;
   if (!cfg.apiKey) {
     return NextResponse.json({
       error: "Gemini API key not configured — set GEMINI_API_KEY env or .data/jarvis.json",
@@ -62,7 +66,7 @@ export async function POST(request) {
       for (const c of calls) {
         const { name, args } = c.functionCall;
         console.log(`[jarvis] tool ${name} ${JSON.stringify(args || {}).slice(0, 160)}`);
-        const result = await runTool(name, args || {});
+        const result = await runTool(name, args || {}, cfg);
         toolCalls.push({ name, args: args || {}, result });
         steps.push({ name, ok: !!result.ok, detail: result.error || result.output || "" });
         responses.push({

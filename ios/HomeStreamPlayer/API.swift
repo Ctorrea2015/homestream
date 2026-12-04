@@ -124,20 +124,33 @@ struct API {
     }
 
     /// Jarvis — natural language command to the Pi's AI agent.
-    func jarvis(_ command: String) async -> (reply: String, steps: [String], error: String?) {
+    /// Returns the reply, tool steps, and any stream URL from play_movie so the
+    /// iPhone can open the player directly ("Jarvis, play X" plays here).
+    func jarvis(_ command: String) async -> (reply: String, steps: [String], streamURL: String?, streamTitle: String?, error: String?) {
         var req = URLRequest(url: base.appendingPathComponent("/api/jarvis"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(["command": command])
         guard let (data, res) = try? await URLSession.shared.data(for: req),
               let code = (res as? HTTPURLResponse)?.statusCode else {
-            return ("", [], "Couldn't reach HomeStream")
+            return ("", [], nil, nil, "Couldn't reach HomeStream")
         }
-        struct R: Decodable { let reply: String?; let steps: [S]?; let error: String?; struct S: Decodable { let name: String?; let ok: Bool?; let detail: String? } }
+        struct R: Decodable {
+            let reply: String?
+            let steps: [S]?
+            let error: String?
+            let toolCalls: [T]?
+            struct S: Decodable { let name: String?; let ok: Bool?; let detail: String? }
+            struct T: Decodable { let name: String?; let result: Res? }
+            struct Res: Decodable { let ok: Bool?; let streamUrl: String?; let title: String? }
+        }
         let r = (try? JSONDecoder().decode(R.self, from: data))
-        if code != 200 { return ("", [], r?.error ?? "HTTP \(code)") }
+        if code != 200 { return ("", [], nil, nil, r?.error ?? "HTTP \(code)") }
         let lines = (r?.steps ?? []).map { s in "\(s.ok == true ? "✅" : "⚠️") \(s.name ?? "")\(s.detail.map { " — \($0)" } ?? "")" }
-        return (r?.reply ?? "Done.", lines, nil)
+        let played = (r?.toolCalls ?? []).first { t in
+            t.name == "play_movie" && t.result?.ok == true && (t.result?.streamUrl ?? "").isEmpty == false
+        }
+        return (r?.reply ?? "Done.", lines, played?.result?.streamUrl, played?.result?.title, nil)
     }
 
     struct Programme: Decodable, Hashable {
