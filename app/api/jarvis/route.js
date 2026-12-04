@@ -82,8 +82,10 @@ export async function POST(request) {
         });
       }
 
-      // Record the model's function-call turn, then append results as a user turn.
-      contents.push({ role: "model", parts: calls.map((c) => ({ functionCall: c.functionCall })) });
+      // Gemini 3.x requires the model's ORIGINAL parts (with thoughtSignature)
+      // to be passed back verbatim — rebuilding just {functionCall} makes the
+      // next turn fail with "function call is missing a thought_signature".
+      contents.push({ role: "model", parts });
       const responses = [];
       for (const c of calls) {
         const { name, args } = c.functionCall;
@@ -91,12 +93,15 @@ export async function POST(request) {
         const result = await runTool(name, args || {}, cfg);
         toolCalls.push({ name, args: args || {}, result });
         steps.push({ name, ok: !!result.ok, detail: result.error || result.output || "" });
-        responses.push({
+        const respPart = {
           functionResponse: {
             name,
             response: { ok: !!result.ok, ...result },
           },
-        });
+        };
+        // The signature must also ride on the function-response part.
+        if (c.thoughtSignature) respPart.thoughtSignature = c.thoughtSignature;
+        responses.push(respPart);
       }
       contents.push({ role: "user", parts: responses });
     }
