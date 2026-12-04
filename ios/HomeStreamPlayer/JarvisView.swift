@@ -213,7 +213,7 @@ struct JarvisView: View {
         let text = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         speech.transcript = ""      // clear so a second stop can't resubmit it
-        command = text
+        command = ""                // spoken text is sent directly — never pasted in the box
         Task { await self.ask(text: text) }
     }
 
