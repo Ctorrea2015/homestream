@@ -5,7 +5,9 @@ import Speech
 /// Handles voice input (you talk) and voice output (Jarvis talks back).
 @MainActor
 final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
-    @Published var transcript = ""
+    @Published var transcript = "" {
+        didSet { scheduleAutoStop() }   // no new words for a moment → end speech automatically
+    }
     @Published var finalText = ""      // set once, after stop — short words like "hi" land here
     @Published var listening = false
     @Published var speaking = false
@@ -18,6 +20,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private let synthesizer = AVSpeechSynthesizer()
     private var finalDelivered = false
     private var finalizeTimer: Task<Void, Never>?
+    private var silenceTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -48,6 +51,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         recognitionTask?.cancel()
         recognitionTask = nil
         finalizeTimer?.cancel()
+        silenceTask?.cancel()
         finalDelivered = false
         transcript = ""
         finalText = ""
@@ -82,8 +86,24 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         }
     }
 
-    /// User tapped stop: end audio but WAIT for the recognizer's final result.
-    /// Grabbing the partial transcript here lost short commands like "hi".
+    /// Stop automatically once the speaker has been quiet for ~1.2s. The
+    /// recognizer only fires isFinal when endAudio() is called, so without
+    /// this the mic stayed in LISTENING until the user tapped the button.
+    private func scheduleAutoStop() {
+        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard listening, !text.isEmpty else { return }
+        silenceTask?.cancel()
+        silenceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard self.listening,
+                  self.transcript.trimmingCharacters(in: .whitespacesAndNewlines) == text else { return }
+            self.stopListening()
+        }
+    }
+
+    /// User tapped stop (or the silence timer fired): end audio but WAIT for
+    /// the recognizer's final result. Grabbing the partial transcript here
+    /// lost short commands like "hi".
     func stopListening() {
         if !listening && recognitionTask == nil && recognitionRequest == nil { return }
         recognitionRequest?.endAudio()
@@ -100,6 +120,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         guard !finalDelivered else { return }
         finalDelivered = true
         finalizeTimer?.cancel(); finalizeTimer = nil
+        silenceTask?.cancel(); silenceTask = nil
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
