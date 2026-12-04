@@ -305,12 +305,16 @@ async function resolve(request, body) {
             let complete = false;
             try {
               const h = host || "http://127.0.0.1:3030";
-              const st = await (await fetch(`${h}/torrents/${rid}/stats/v1`, {
-                signal: AbortSignal.timeout(5000),
-              })).json().catch(() => null);
-              const total = Number(st?.total_bytes || 0);
-              const got = Number(st?.progress_bytes || st?.snapshot?.downloaded_and_checked_bytes || 0);
-              complete = total > 0 && got >= total * 0.98;
+              // Riptide has no /stats/v1 (only /stats), so try v1 then v0.
+              for (const ep of ["stats/v1", "stats"]) {
+                const st = await (await fetch(`${h}/torrents/${rid}/${ep}`, {
+                  signal: AbortSignal.timeout(5000),
+                })).json().catch(() => null);
+                const total = Number(st?.total_bytes || st?.snapshot?.total_bytes || 0);
+                const got = Number(st?.progress_bytes || st?.snapshot?.downloaded_and_checked_bytes || st?.snapshot?.fetched_bytes || 0);
+                if (total > 0 && got >= total * 0.98) { complete = true; break; }
+                if (!total && st?.finished === true) { complete = true; break; }
+              }
             } catch {}
             if (complete) {
               console.log(`[resolve] ${infoHash.slice(0, 10)} 0 peers but FULLY DOWNLOADED — serving from disk`);

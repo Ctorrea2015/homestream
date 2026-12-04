@@ -218,6 +218,18 @@ export async function GET(request) {
           if (attempt === 0) console.log(`[stream] ${eng.name}: stream 404 (file not created yet) — retrying`);
           await new Promise((resolve) => setTimeout(resolve, 1000));
         }
+        // A 416 means the player asked for a range past THIS source's end (it
+        // cached headers from a different, larger source). Forward the 416 with
+        // the engine's Content-Range so the player re-requests a valid range —
+        // throwing here killed playback instead of letting the player recover.
+        if (upstream?.status === 416) {
+          console.log(`[stream] ${eng.name}: HTTP 416 (stale range) — forwarding to player`);
+          const h416 = new Headers();
+          const cr = upstream.headers.get("Content-Range");
+          if (cr) h416.set("Content-Range", cr);
+          h416.set("Accept-Ranges", "bytes");
+          return new Response(null, { status: 416, headers: h416 });
+        }
         if (!upstream.ok && upstream.status !== 206) throw new Error(`${eng.name} stream endpoint returned HTTP ${upstream.status}`);
         const ext = path.extname(r.name).toLowerCase();
         const headers = {
