@@ -60,10 +60,10 @@ struct JarvisView: View {
 
                     // ── Live stat rings ─────────────────────────────────
                     HStack(spacing: 14) {
-                        StatRing(label: "CPU", value: Double(stats?.cpu ?? 0), max: 100, text: "\(stats?.cpu ?? 0)%", cyan: cyan)
-                        StatRing(label: "RAM", value: Double(stats?.ramUsedGB ?? 0), max: Double(stats?.ramTotalGB ?? 1),
+                        StatRing(label: "CPU", value: Double(stats?.cpu ?? 0), maxValue: 100, text: "\(stats?.cpu ?? 0)%", cyan: cyan)
+                        StatRing(label: "RAM", value: Double(stats?.ramUsedGB ?? 0), maxValue: Double(stats?.ramTotalGB ?? 1),
                                  text: "\(stats?.ramUsedGB ?? 0)/\(stats?.ramTotalGB ?? 0)G", cyan: cyan)
-                        StatRing(label: "DISK", value: Double(stats?.diskFreeGB ?? 0), max: 120,
+                        StatRing(label: "DISK", value: Double(stats?.diskFreeGB ?? 0), maxValue: 120,
                                  text: "\(stats?.diskFreeGB ?? 0)G", cyan: cyan)
                     }
                     .padding(.horizontal)
@@ -212,14 +212,14 @@ struct JarvisView: View {
 struct StatRing: View {
     let label: String
     let value: Double
-    let max: Double
+    let maxValue: Double
     let text: String
     let cyan: Color
     var body: some View {
         VStack(spacing: 2) {
             ZStack {
                 Circle().stroke(cyan.opacity(0.15), lineWidth: 6)
-                Circle().trim(from: 0, to: CGFloat(min(max(0, value / max(1, max)), 1)))
+                Circle().trim(from: 0, to: CGFloat(min(Swift.max(0, value / Swift.max(1, maxValue)), 1)))
                     .stroke(cyan, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(text).font(.caption2.monospacedDigit()).foregroundStyle(cyan)
