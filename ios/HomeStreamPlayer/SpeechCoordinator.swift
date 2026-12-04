@@ -24,12 +24,12 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
 
     /// Ask for mic + speech permissions. Call once before listening.
     func authorize() async -> Bool {
-        let mic = await withCheckedContinuation { c in
-            AVAudioSession.sharedInstance().requestRecordPermission { c.resume(with: $0) }
+        let mic: Bool = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            AVAudioSession.sharedInstance().requestRecordPermission { granted in c.resume(returning: granted) }
         }
         guard mic else { errorText = "Microphone permission denied — enable in Settings"; return false }
-        let speech = await withCheckedContinuation { c in
-            SFSpeechRecognizer.requestAuthorization { c.resume(with: $0) }
+        let speech: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { status in c.resume(returning: status) }
         }
         guard speech == .authorized else { errorText = "Speech permission denied — enable in Settings"; return false }
         return true
