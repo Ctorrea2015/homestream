@@ -156,15 +156,18 @@ struct API {
             let toolCalls: [T]?
             struct S: Decodable { let name: String?; let ok: Bool?; let detail: String? }
             struct T: Decodable { let name: String?; let result: Res? }
-            struct Res: Decodable { let ok: Bool?; let streamUrl: String?; let title: String? }
+            struct Res: Decodable { let ok: Bool?; let streamUrl: String?; let title: String?; let name: String? }
         }
         let r = (try? JSONDecoder().decode(R.self, from: data))
         if code != 200 { return ("", [], nil, nil, r?.error ?? "HTTP \(code)") }
         let lines = (r?.steps ?? []).map { s in "\(s.ok == true ? "✅" : "⚠️") \(s.name ?? "")\(s.detail.map { " — \($0)" } ?? "")" }
+        // Both play_movie (torrents) and play_channel (live TV) return streamUrls.
         let played = (r?.toolCalls ?? []).first { t in
-            t.name == "play_movie" && t.result?.ok == true && (t.result?.streamUrl ?? "").isEmpty == false
+            (t.name == "play_movie" || t.name == "play_channel") &&
+            t.result?.ok == true && (t.result?.streamUrl ?? "").isEmpty == false
         }
-        return (r?.reply ?? "Done.", lines, played?.result?.streamUrl, played?.result?.title, nil)
+        let title = played?.result?.title ?? played?.result?.name
+        return (r?.reply ?? "Done.", lines, played?.result?.streamUrl, title, nil)
     }
 
     struct Programme: Decodable, Hashable {

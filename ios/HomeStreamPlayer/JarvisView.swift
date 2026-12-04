@@ -71,6 +71,7 @@ struct JarvisView: View {
                     // ── Tool status ─────────────────────────────────────
                     HStack(spacing: 8) {
                         StatusPill(name: "ENGINE", on: true, cyan: cyan)
+                        StatusPill(name: "IPTV", on: true, cyan: cyan)
                         StatusPill(name: "GEMINI", on: status["configured"] ?? false, cyan: cyan)
                         StatusPill(name: "LOCAL AI", on: status["ollama"] ?? false, cyan: cyan)
                         StatusPill(name: "PROJECTOR", on: status["broadlink"] ?? false, cyan: cyan)
@@ -139,7 +140,7 @@ struct JarvisView: View {
                     // ── Quick commands ──────────────────────────────────
                     VStack(alignment: .leading, spacing: 6) {
                         Text("// QUICK COMMANDS").font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
-                        ForEach(["Jarvis, play The Hunchback", "Jarvis, play Titanic", "Jarvis, turn on the projector"], id: \.self) { s in
+                        ForEach(["Jarvis, play The Hunchback", "Jarvis, play ESPN", "Jarvis, play Fear Factor season 1 episode 3", "Jarvis, what channels do we have?"], id: \.self) { s in
                             Button { command = s; Task { await ask() } } label: {
                                 Text(s).font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading)
                             }.buttonStyle(.plain).foregroundStyle(cyan.opacity(0.85))
