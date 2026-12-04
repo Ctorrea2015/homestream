@@ -3,11 +3,13 @@ import SwiftUI
 /// Jarvis — talk to your HomeStream AI agent on the Pi.
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
+    @StateObject private var speech = SpeechCoordinator()
     @State private var command = ""
     @State private var reply = ""
     @State private var steps: [String] = []
     @State private var error = ""
     @State private var busy = false
+    @State private var autoSpeak = true
 
     private let suggestions = [
         "Jarvis, play Fear Factor",
@@ -20,30 +22,59 @@ struct JarvisView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    // Hero
+                    // Hero with a talking indicator
                     VStack(spacing: 8) {
                         ZStack {
-                            Circle().fill(Color.red.opacity(0.15)).frame(width: 90, height: 90)
-                            Image(systemName: "sparkles").font(.system(size: 40)).foregroundStyle(.red)
+                            Circle().fill(Color.red.opacity(speech.listening || speech.speaking ? 0.3 : 0.15))
+                                .frame(width: 90, height: 90)
+                            Image(systemName: speech.listening ? "mic.fill" : (speech.speaking ? "waveform" : "sparkles"))
+                                .font(.system(size: 40)).foregroundStyle(.red)
                         }
-                        Text("Jarvis").font(.title).bold()
+                        Text(speech.listening ? "Listening…" : (speech.speaking ? "Jarvis is speaking…" : "Jarvis"))
+                            .font(.title).bold()
                         Text("Your HomeStream AI assistant").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .padding(.top, 20)
 
-                    // Command input
+                    // Voice button + command input
                     VStack(spacing: 10) {
-                        TextField("Ask Jarvis…", text: $command)
+                        Button {
+                            Task {
+                                if speech.listening { speech.stopListening() }
+                                else { await speech.startListening() }
+                            }
+                        } label: {
+                            Label(speech.listening ? "Stop listening" : "🎤 Talk to Jarvis",
+                                  systemImage: speech.listening ? "mic.slash.fill" : "mic.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(speech.listening ? .red : .orange)
+
+                        // Live transcript while listening
+                        if !speech.transcript.isEmpty && speech.listening {
+                            Text(speech.transcript).font(.subheadline).foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        TextField("Or type a command…", text: $command)
                             .textFieldStyle(.roundedBorder)
                             .submitLabel(.go)
                             .onSubmit { Task { await ask() } }
-                        Button {
-                            Task { await ask() }
-                        } label: {
-                            if busy { ProgressView().tint(.white).frame(maxWidth: .infinity) }
-                            else { Label("Ask Jarvis", systemImage: "paperplane.fill").frame(maxWidth: .infinity) }
+
+                        HStack {
+                            Button {
+                                Task { await ask() }
+                            } label: {
+                                if busy { ProgressView().tint(.white).frame(maxWidth: .infinity) }
+                                else { Label("Ask Jarvis", systemImage: "paperplane.fill").frame(maxWidth: .infinity) }
+                            }
+                            .buttonStyle(.borderedProminent).tint(.red)
+                            .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                            Toggle("Speak replies", isOn: $autoSpeak)
+                                .toggleStyle(.button).font(.caption)
                         }
-                        .buttonStyle(.borderedProminent).tint(.red).disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     .padding(.horizontal)
 
@@ -51,7 +82,7 @@ struct JarvisView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Try saying").font(.headline)
                         ForEach(suggestions, id: \.self) { s in
-                            Button { command = s } label: {
+                            Button { command = s; Task { await ask() } } label: {
                                 Text(s).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.bordered)
@@ -59,15 +90,28 @@ struct JarvisView: View {
                     }
                     .padding(.horizontal)
 
-                    // Response
+                    // Error
+                    if !speech.errorText.isEmpty {
+                        Text(speech.errorText).font(.caption).foregroundStyle(.red).padding(.horizontal)
+                    }
+
+                    // Response — with a replay button
                     if !reply.isEmpty || !error.isEmpty || !steps.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            if !error.isEmpty {
-                                Text(error).foregroundStyle(.red).font(.subheadline)
+                            HStack {
+                                Text("Jarvis").font(.headline)
+                                Spacer()
+                                if !reply.isEmpty {
+                                    Button { speech.speak(reply) } label: {
+                                        Image(systemName: "speaker.wave.2.fill")
+                                    }
+                                    Button { speech.stopSpeaking() } label: {
+                                        Image(systemName: "speaker.slash.fill")
+                                    }
+                                }
                             }
-                            if !reply.isEmpty {
-                                Text(reply).font(.body)
-                            }
+                            if !error.isEmpty { Text(error).foregroundStyle(.red).font(.subheadline) }
+                            if !reply.isEmpty { Text(reply).font(.body) }
                             ForEach(steps, id: \.self) { line in
                                 Text(line).font(.caption).foregroundStyle(.secondary)
                             }
@@ -80,18 +124,27 @@ struct JarvisView: View {
                 }
             }
             .navigationTitle("Jarvis")
+            .onChange(of: speech.listening) { listening in
+                if !listening && !speech.transcript.isEmpty {
+                    command = speech.transcript
+                    Task { await ask() }
+                }
+            }
         }
     }
 
     func ask() async {
+        let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
         busy = true
         error = ""
         reply = ""
         steps = []
-        let result = await API(base: settings.base).jarvis(command)
+        let result = await API(base: settings.base).jarvis(text)
         reply = result.reply
         steps = result.steps
         error = result.error ?? ""
         busy = false
+        if autoSpeak && error.isEmpty { speech.speak(reply) }
     }
 }
