@@ -115,6 +115,10 @@ struct JarvisView: View {
                             Text("> \(speech.transcript)").font(.caption.monospaced()).foregroundStyle(cyan.opacity(0.8))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        if !speech.errorText.isEmpty {
+                            Text(speech.errorText).font(.caption2).foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     .padding(.horizontal)
 
@@ -173,13 +177,15 @@ struct JarvisView: View {
                 PlayerView(stream: stream, title: stream.title, resumeKey: "jarvis-\(stream.title)")
             }
         }
+        .onAppear {
+            // Hands-free: EVERY time the HUD opens, start listening. Speak,
+            // then pause — the recognizer finalizes and submits on its own.
+            voiceHandled = false
+            if !speech.listening { Task { await speech.startListening() } }
+        }
         .task {
             await loadStatus()
             refreshStats()
-            // Hands-free: opening the HUD starts listening. Speak, then pause —
-            // the recognizer finalizes and submits on its own.
-            voiceHandled = false
-            await speech.startListening()
         }
         .onChange(of: playing != nil) { active in
             // Don't leave the mic running behind a full-screen player.
