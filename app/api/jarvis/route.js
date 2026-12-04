@@ -61,8 +61,8 @@ export async function POST(request) {
         } catch (e) {
           const msg = String(e?.message || e);
           genError = msg;
-          if (/503|UNAVAILABLE|high demand|overload/i.test(msg)) {
-            console.log(`[jarvis] model ${model} unavailable, trying next`);
+          if (/503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|QUOTA|quota|high demand|overload|rate limit/i.test(msg)) {
+            console.log(`[jarvis] model ${model} unavailable/quota (${msg.slice(0, 80)}), trying next`);
             continue; // try fallback model
           }
           throw e; // non-overload error — don't mask it
