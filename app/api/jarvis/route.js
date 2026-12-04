@@ -42,13 +42,35 @@ export async function POST(request) {
     const contents = [{ role: "user", parts: [{ text: command }] }];
     const toolCalls = [];
     const steps = [];
+    // Fallback chain: if the primary model is overloaded (503 UNAVAILABLE),
+    // try lighter models automatically instead of going silent.
+    const models = [cfg.model, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview"]
+      .filter((m, i, a) => m && a.indexOf(m) === i);
+    let activeModel = models[0];
 
     for (let turn = 0; turn < 6; turn++) {
-      const res = await ai.models.generateContent({
-        model: cfg.model,
-        contents,
-        config: { tools: JARVIS_TOOLS },
-      });
+      let res = null;
+      let genError = null;
+      for (const model of models) {
+        try {
+          res = await ai.models.generateContent({
+            model, contents, config: { tools: JARVIS_TOOLS },
+          });
+          activeModel = model;
+          break;
+        } catch (e) {
+          const msg = String(e?.message || e);
+          genError = msg;
+          if (/503|UNAVAILABLE|high demand|overload/i.test(msg)) {
+            console.log(`[jarvis] model ${model} unavailable, trying next`);
+            continue; // try fallback model
+          }
+          throw e; // non-overload error — don't mask it
+        }
+      }
+      if (!res) {
+        return NextResponse.json({ error: `All models unavailable: ${genError?.slice(0, 150)}` }, { status: 503 });
+      }
       const cand = res?.candidates?.[0];
       const parts = cand?.content?.parts || [];
       const calls = parts.filter((p) => p.functionCall);
