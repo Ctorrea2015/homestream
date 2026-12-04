@@ -176,6 +176,14 @@ struct JarvisView: View {
         .task {
             await loadStatus()
             refreshStats()
+            // Hands-free: opening the HUD starts listening. Speak, then pause —
+            // the recognizer finalizes and submits on its own.
+            voiceHandled = false
+            await speech.startListening()
+        }
+        .onChange(of: playing != nil) { active in
+            // Don't leave the mic running behind a full-screen player.
+            if active && speech.listening { speech.stopListening() }
         }
         .onChange(of: speech.finalText) { text in
             // Submitted only after the recognizer's FINAL result — a quick
