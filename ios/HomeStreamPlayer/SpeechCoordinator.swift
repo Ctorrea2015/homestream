@@ -21,6 +21,8 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var finalDelivered = false
     private var finalizeTimer: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
+    /// After Jarvis finishes speaking, reopen the mic for the next command.
+    var autoRelisten = false
 
     override init() {
         super.init()
@@ -150,11 +152,13 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         utterance.rate = 0.52
         utterance.pitchMultiplier = 1.05
         utterance.volume = 1.0
+        autoRelisten = true
         synthesizer.speak(utterance)
         speaking = true
     }
 
     func stopSpeaking() {
+        autoRelisten = false
         synthesizer.stopSpeaking(at: .immediate)
         speaking = false
     }
@@ -162,7 +166,13 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
 
 extension SpeechCoordinator: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.speaking = false }
+        Task { @MainActor in
+            self.speaking = false
+            if self.autoRelisten {
+                self.autoRelisten = false
+                await self.startListening()   // conversation mode: mic back on
+            }
+        }
     }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in self.speaking = false }

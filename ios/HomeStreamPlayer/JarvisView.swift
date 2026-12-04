@@ -189,7 +189,14 @@ struct JarvisView: View {
         }
         .onChange(of: playing != nil) { active in
             // Don't leave the mic running behind a full-screen player.
-            if active && speech.listening { speech.stopListening() }
+            if active {
+                speech.autoRelisten = false
+                if speech.listening { speech.stopListening() }
+            }
+        }
+        .onDisappear {
+            speech.autoRelisten = false
+            speech.stopSpeaking()
         }
         .onChange(of: speech.finalText) { text in
             // Submitted only after the recognizer's FINAL result — a quick
