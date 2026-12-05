@@ -167,6 +167,16 @@ class MainActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
+    /** MainActivity is singleTop — when it is already open (the usual case
+     *  when Jarvis says "play X on the TV"), Android delivers the deep link
+     *  here instead of onCreate. Without this override the launch reported
+     *  success but the stream never played. */
+    override fun onNewIntent(i: Intent?) {
+        super.onNewIntent(i)
+        setIntent(i)
+        handleJarvisIntent(i)
+    }
+
     /** Jarvis deep link: homestream://play?url=<stream>&title=<name> */
     private fun handleJarvisIntent(i: Intent?) {
         val data = i?.data ?: return

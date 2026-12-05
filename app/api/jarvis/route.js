@@ -4,6 +4,31 @@ import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat } from "@/lib/jarvis";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// "on the TV / Firestick / cast it" must ALWAYS launch on the Fire TV.
+// Gemini 3.x sometimes calls play_channel and then just narrates "playing on
+// the TV" without ever calling firetv_play — so enforce it here instead of
+// trusting the model to chain the two tools.
+const TV_CUE = /\b(on|to|onto|for)\s+(the\s+)?(tv|telly|television|fire\s?tv|fire\s?stick|firestick|big\s+screen)\b|\bcast\b|\bfire\s?stick\b/i;
+
+async function ensureFireTV(command, toolCalls, steps, cfg) {
+  if (!TV_CUE.test(String(command || ""))) return;
+  if (toolCalls.some((t) => t.name === "firetv_play")) return; // already launched — don't double-fire
+  const played = toolCalls.find((t) =>
+    (t.name === "play_movie" || t.name === "play_channel") && t.result?.ok && t.result?.streamUrl);
+  if (!played) return;
+  const title = played.result.title || played.result.name || "HomeStream";
+  try {
+    const result = await runTool("firetv_play", { streamUrl: played.result.streamUrl, title }, cfg);
+    toolCalls.push({ name: "firetv_play", args: { streamUrl: played.result.streamUrl, title }, result });
+    steps.push({ name: "firetv_play", ok: !!result.ok, detail: result.error || result.output || "" });
+    console.log(`[jarvis] enforced firetv_play for "${title}" (${result.ok ? "ok" : "failed"})`);
+  } catch (e) {
+    const result = { ok: false, error: String(e?.message || e).slice(0, 120) };
+    toolCalls.push({ name: "firetv_play", args: { streamUrl: played.result.streamUrl, title }, result });
+    steps.push({ name: "firetv_play", ok: false, detail: result.error });
+  }
+}
+
 /**
  * POST /api/jarvis  { command: "Jarvis, play Fear Factor" }
  *
@@ -61,6 +86,7 @@ export async function POST(request) {
         }));
         const text = parts.filter((p) => p.text).map((p) => p.text).join("\n").trim();
         if (!calls.length) {
+          await ensureFireTV(command, toolCalls, steps, cfg);
           return NextResponse.json({ ok: true, reply: text || "Done.", steps, toolCalls, provider: "gemini" });
         }
         // Gemini 3.x requires original parts (with thoughtSignature) back.
@@ -80,6 +106,7 @@ export async function POST(request) {
         contents.push({ role: "user", parts: responses });
       }
       if (!geminiFailedQuota) {
+        await ensureFireTV(command, toolCalls, steps, cfg);
         return NextResponse.json({ ok: true, reply: "I ran your request but hit the step limit.", steps, toolCalls, provider: "gemini" });
       }
       console.log(`[jarvis] Gemini quota exhausted (${genError.slice(0, 80)}) — falling back to local Ollama`);
@@ -96,6 +123,7 @@ export async function POST(request) {
       for (let turn = 0; turn < 6; turn++) {
         const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
         if (out.text && !out.calls.length) {
+          await ensureFireTV(command, toolCalls, steps, cfg);
           return NextResponse.json({ ok: true, reply: out.text, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
         if (!out.calls.length) break;
@@ -112,6 +140,7 @@ export async function POST(request) {
           });
         }
       }
+      await ensureFireTV(command, toolCalls, steps, cfg);
       return NextResponse.json({ ok: true, reply: "Done (local model).", steps, toolCalls, provider: "ollama" });
     } catch (e) {
       console.error("[jarvis] Ollama failed:", String(e?.stack || e).slice(0, 300));

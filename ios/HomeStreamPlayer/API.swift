@@ -167,7 +167,12 @@ struct API {
             t.result?.ok == true && (t.result?.streamUrl ?? "").isEmpty == false
         }
         let title = played?.result?.title ?? played?.result?.name
-        return (r?.reply ?? "Done.", lines, played?.result?.streamUrl, title, nil)
+        // If Jarvis launched this on the Fire TV, don't ALSO start it on the
+        // iPhone — double audio and a bogus "Playing on this iPhone" step.
+        let onFireTV = (r?.toolCalls ?? []).contains { t in
+            t.name == "firetv_play" && t.result?.ok == true
+        }
+        return (r?.reply ?? "Done.", lines, onFireTV ? nil : played?.result?.streamUrl, title, nil)
     }
 
     struct Programme: Decodable, Hashable {
