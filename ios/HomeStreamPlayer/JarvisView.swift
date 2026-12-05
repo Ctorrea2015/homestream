@@ -178,6 +178,8 @@ struct JarvisView: View {
             }
         }
         .onAppear {
+            // Give the speech coordinator the Pi URL for Eleven Labs TTS.
+            speech.baseURL = settings.base
             // Hands-free: EVERY time the HUD opens, start listening. Speak,
             // then pause — the recognizer finalizes and submits on its own.
             voiceHandled = false

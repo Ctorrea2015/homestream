@@ -21,6 +21,10 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var finalDelivered = false
     private var finalizeTimer: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
+    private var audioPlayer: AVAudioPlayer?
+    private var ttsTask: Task<Void, Never>?
+    /// Pi base URL — used to fetch Jarvis's Eleven Labs voice.
+    var baseURL: URL?
     /// After Jarvis finishes speaking, reopen the mic for the next command.
     var autoRelisten = false
 
@@ -137,41 +141,94 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         if !text.isEmpty { finalText = text }
     }
 
-    /// Jarvis speaks the reply aloud.
+    /// Jarvis speaks the reply aloud — his Eleven Labs voice when configured,
+    /// otherwise the built-in iOS voice.
     func speak(_ text: String) {
         guard !text.isEmpty else { return }
         // Voice input leaves the session in .record and deactivated. Without
-        // an active playback session the synthesizer produces NO sound.
+        // an active playback session NOTHING produces sound.
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         synthesizer.stopSpeaking(at: .immediate)
+        audioPlayer?.stop()
+        audioPlayer = nil
+        autoRelisten = true
+        speaking = true
+        ttsTask?.cancel()
+        ttsTask = Task { @MainActor in
+            if let base = self.baseURL,
+               let data = await Self.customVoiceAudio(base: base, text: text),
+               !Task.isCancelled {
+                do {
+                    let p = try AVAudioPlayer(data: data)
+                    p.delegate = self
+                    p.volume = 1.0
+                    p.prepareToPlay()
+                    self.audioPlayer = p
+                    if p.play() { return }   // finish callback reopens the mic
+                } catch {
+                    print("[speech] custom voice playback failed: \(error)")
+                }
+            }
+            guard !Task.isCancelled else { return }
+            self.speakLocal(text)
+        }
+    }
+
+    /// Ask the Pi to synthesize the reply. Returns nil on any failure so the
+    /// caller falls back to on-device speech (works even offline / no key).
+    private static func customVoiceAudio(base: URL, text: String) async -> Data? {
+        var req = URLRequest(url: base.appendingPathComponent("/api/jarvis/tts"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 25
+        req.httpBody = try? JSONEncoder().encode(["text": text])
+        guard let (data, res) = try? await URLSession.shared.data(for: req),
+              (res as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
+    }
+
+    private func speakLocal(_ text: String) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
             ?? AVSpeechSynthesisVoice(language: "en")
         utterance.rate = 0.52
         utterance.pitchMultiplier = 1.05
         utterance.volume = 1.0
-        autoRelisten = true
         synthesizer.speak(utterance)
-        speaking = true
+    }
+
+    private func speechFinished() {
+        speaking = false
+        if autoRelisten {
+            autoRelisten = false
+            Task { await startListening() }
+        }
     }
 
     func stopSpeaking() {
         autoRelisten = false
+        ttsTask?.cancel(); ttsTask = nil
+        audioPlayer?.stop(); audioPlayer = nil
         synthesizer.stopSpeaking(at: .immediate)
         speaking = false
+    }
+}
+
+extension SpeechCoordinator: AVAudioPlayerDelegate {
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in
+            self.audioPlayer = nil
+            self.speechFinished()
+        }
     }
 }
 
 extension SpeechCoordinator: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            self.speaking = false
-            if self.autoRelisten {
-                self.autoRelisten = false
-                await self.startListening()   // conversation mode: mic back on
-            }
+            self.speechFinished()   // conversation mode: mic back on
         }
     }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
