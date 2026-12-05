@@ -27,6 +27,13 @@ class PlayerActivity : Activity() {
     private val hide = Runnable { controls.visibility = View.GONE }
     private var destroyed = false
     private var checkPlay: Runnable? = null
+    // Live streams can drop (provider reconnect, ffmpeg restart, playlist
+    // refresh). LibVLC does not recover on its own — watch for a stream that
+    // was playing and then stopped, and reopen it automatically.
+    private var lastPlayingAt = 0L
+    private var startedAt = 0L
+    private var restartCount = 0
+    private var userPaused = false
 
     companion object {
         private var pendingUrl = ""
@@ -65,19 +72,39 @@ class PlayerActivity : Activity() {
             libvlc = LibVLC(this, arrayListOf("--no-video-title-show"))
             player = MediaPlayer(libvlc).apply {
                 attachViews(video, null, false, false)
-                val m = Media(libvlc, android.net.Uri.parse(pendingUrl))
-                media = m; m.release()
-                play()
             }
-            spinner.visibility = View.VISIBLE   // hide once video starts (on first frame)
+            startPlayback()
+            spinner.visibility = View.VISIBLE
             hint.visibility = View.VISIBLE
+            startedAt = System.currentTimeMillis()
             showControls()
-            // Hide the loading overlay once media actually starts playing.
+            // Watchdog: hide the overlay on first frame, and if a stream that
+            // WAS playing stops for >5s, reopen it. Also retry a stream that
+            // never started after 12s. Caps at 20 retries so a bad URL falls
+            // through to the compatible player instead of looping forever.
             val check = object : Runnable {
                 override fun run() {
                     if (destroyed) return
-                    if (player?.isPlaying == true) { spinner.visibility = View.GONE; hint.visibility = View.GONE }
-                    else handler.postDelayed(this, 500)
+                    val p = player
+                    val now = System.currentTimeMillis()
+                    if (p?.isPlaying == true) {
+                        lastPlayingAt = now
+                        restartCount = 0
+                        spinner.visibility = View.GONE
+                        hint.visibility = View.GONE
+                    } else if (!userPaused && restartCount < 20) {
+                        val since = if (lastPlayingAt > 0) now - lastPlayingAt else now - startedAt
+                        val limit = if (lastPlayingAt > 0) 5000L else 12000L
+                        if (since > limit) {
+                            restartCount++
+                            lastPlayingAt = 0
+                            startedAt = now
+                            hint.text = "Reconnecting to stream…"
+                            hint.visibility = View.VISIBLE
+                            retryPlay()
+                        }
+                    }
+                    handler.postDelayed(this, 1000)
                 }
             }
             checkPlay = check
@@ -97,6 +124,20 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun startPlayback() {
+        val vlc = libvlc ?: return
+        val p = player ?: return
+        val m = Media(vlc, android.net.Uri.parse(pendingUrl))
+        p.media = m
+        m.release()
+        p.play()
+    }
+
+    private fun retryPlay() {
+        if (destroyed || userPaused) return
+        startPlayback()
+    }
+
     private fun showControls() {
         controls.visibility = View.VISIBLE
         handler.removeCallbacks(hide)
@@ -106,6 +147,7 @@ class PlayerActivity : Activity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                userPaused = player?.isPlaying == true
                 player?.let { if (it.isPlaying) it.pause() else it.play() }
                 showControls(); return true
             }

@@ -152,9 +152,19 @@ async function hlsHandler(request) {
   }
 
   e.at = Date.now(); // a viewer is here — refresh idle timer
-  // Detect a segmenter that is alive but producing no new segments: ffmpeg
-  // can hang on a dead provider stream, freezing the channel. Restart it.
-  if (e.lastSegAt && Date.now() - e.lastSegAt > 60 * 1000) {
+  // Restart ONLY when ffmpeg has genuinely stopped writing segments. Using a
+  // client-poll timestamp here killed HEALTHY segmenters whenever the player
+  // went quiet for a minute — the next playlist request then reset the stream
+  // and playback died. Check the actual segment files' mtime instead.
+  let lastWrite = 0;
+  try {
+    for (const f of await fs.readdir(e.dir)) {
+      if (!/^seg\d+\.ts$/.test(f)) continue;
+      const st = await fs.stat(path.join(e.dir, f));
+      if (st.mtimeMs > lastWrite) lastWrite = st.mtimeMs;
+    }
+  } catch {}
+  if (lastWrite && Date.now() - lastWrite > 60 * 1000) {
     console.log(`[hls] segmenter stalled (${index}) — restarting`);
     try { e.proc.kill(); } catch {}
     running.delete(index);
