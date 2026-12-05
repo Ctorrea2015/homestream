@@ -16,9 +16,32 @@ export async function POST(request) {
   if (!text) return NextResponse.json({ error: "Provide text" }, { status: 400 });
 
   const cfg = await jarvisConfig();
+
+  // 1. Local Kyutai Pocket TTS (free, runs on the Pi with the cloned voice).
+  try {
+    const local = await fetch(`${String(cfg.pockettts.base).replace(/\/$/, "")}/tts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ text }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (local.ok) {
+      const audio = await local.arrayBuffer();
+      if (audio.byteLength > 1000) {
+        console.log(`[jarvis-tts] local Pocket TTS: ${audio.byteLength} bytes`);
+        return new Response(audio, {
+          headers: { "Content-Type": local.headers.get("content-type") || "audio/wav", "Cache-Control": "no-store" },
+        });
+      }
+    }
+  } catch (e) {
+    console.log(`[jarvis-tts] local TTS unavailable (${String(e?.message || e).slice(0, 60)}) — trying Eleven Labs`);
+  }
+
+  // 2. Eleven Labs fallback (exact voice, subject to free-tier allowance).
   const el = cfg.elevenlabs;
   if (!el.apiKey || !el.voiceId) {
-    return NextResponse.json({ error: "Eleven Labs not configured (add .data/jarvis.json)" }, { status: 503 });
+    return NextResponse.json({ error: "No TTS backend available (local Pocket TTS offline, Eleven Labs not configured)" }, { status: 503 });
   }
 
   try {
