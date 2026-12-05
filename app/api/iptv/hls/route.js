@@ -34,9 +34,15 @@ async function findFfmpegPath() {
   return typeof found === "string" ? found : found?.ffmpeg;
 }
 
-function startSegmenter(index, url, ffmpeg) {
+function startSegmenter(index, url, ffmpeg, port = "3000") {
   const dir = hlsDir(index);
   nodeFs.mkdirSync(dir, { recursive: true });
+  // Feed ffmpeg through our own proxy, not the raw provider URL. Providers
+  // commonly 302 to a signed CDN host; ffmpeg on the Pi often fails on that
+  // redirect (or DNS) and produces no segments -> player stuck "connecting".
+  // Node's fetch follows redirects reliably — /api/tv/probe uses this exact
+  // pattern for the same reason ("ffmpeg never does DNS").
+  const feed = `http://127.0.0.1:${port}/api/tv/play?u=${encodeURIComponent(url)}`;
   // -re: read at realtime; copy video (no re-encode — H.264 already TV-safe),
   // cut into segments, rolling playlist. append_list keeps MEDIA-SEQUENCE
   // increasing across ffmpeg restarts so the player never seeks back to seg0.
@@ -44,7 +50,7 @@ function startSegmenter(index, url, ffmpeg) {
     "-hide_banner", "-loglevel", "error", "-re",
     // Reconnect on transient network drops (flaky provider streams)
     "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
-    "-i", url,
+    "-i", feed,
     "-c", "copy", "-f", "hls",
     "-hls_time", String(SEG_SEC),
     "-hls_list_size", String(PLAYLIST_SEC / SEG_SEC),
@@ -56,7 +62,7 @@ function startSegmenter(index, url, ffmpeg) {
   // Capture ffmpeg errors — silent failures made channels show a black screen.
   let errBuf = "";
   proc.stderr?.on("data", (d) => { errBuf = (errBuf + d.toString()).slice(-2000); });
-  const entry = { dir, proc, at: Date.now(), lastSegAt: Date.now(), startedAt: Date.now(), err: () => errBuf };
+  const entry = { dir, proc, port, at: Date.now(), lastSegAt: Date.now(), startedAt: Date.now(), err: () => errBuf };
   running.set(index, entry);
   proc.on("exit", (code) => {
     if (running.get(index) !== entry) return;
@@ -73,7 +79,7 @@ function startSegmenter(index, url, ffmpeg) {
       const ff = await findFfmpegPath().catch(() => null);
       const ch = await getChannel(index);
       if (!ff || !ch?.url) return;
-      startSegmenter(index, ch.url, ff);
+      startSegmenter(index, ch.url, ff, entry.port);
       console.log(`[hls] index=${index} auto-restarted segmenter after provider drop`);
     }, delay);
     timer.unref?.();
@@ -107,6 +113,7 @@ async function hlsHandler(request) {
   const host = request.headers.get("host") || "localhost:3000";
   const proto = (request.headers.get("x-forwarded-proto") || "http").split(",")[0];
   const self = `${proto}://${host}`;
+  const port = host.includes(":") ? host.split(":").pop() : "3000";
 
   const seg = sp.get("seg");
   if (seg) {
@@ -140,7 +147,7 @@ async function hlsHandler(request) {
   if (!e || e.proc.exitCode !== null) {
     const ffmpeg = await findFfmpegPath().catch(() => null);
     if (!ffmpeg) return NextResponse.json({ error: "ffmpeg not available for HLS segmentation" }, { status: 502 });
-    e = startSegmenter(index, ch.url, ffmpeg);
+    e = startSegmenter(index, ch.url, ffmpeg, port);
     console.log(`[hls] index=${index} started segmenter`);
   }
 
@@ -153,7 +160,7 @@ async function hlsHandler(request) {
     running.delete(index);
     const ffmpeg = await findFfmpegPath().catch(() => null);
     if (!ffmpeg) return NextResponse.json({ error: "ffmpeg not available" }, { status: 502 });
-    e = startSegmenter(index, ch.url, ffmpeg);
+    e = startSegmenter(index, ch.url, ffmpeg, port);
     e.at = Date.now();
   }
   // Wait briefly for the first segments to be written (8s, then fail fast).
@@ -189,5 +196,8 @@ async function hlsHandler(request) {
     await new Promise((r) => setTimeout(r, 500));
   }
   console.error(`[hls] index=${index} stream not ready after 8s — ffmpeg: ${(e.err?.() || "").slice(-200)}`);
-  return NextResponse.json({ error: "Stream not ready — provider may be down" }, { status: 504 });
+  // Include ffmpeg's own stderr tail — "provider may be down" alone hid
+  // redirect/DNS/auth failures and made this undebuggable from the client.
+  const ffErr = String(e?.err?.() || "").slice(-500);
+  return NextResponse.json({ error: "Stream not ready — provider may be down", ffmpeg: ffErr || "no ffmpeg output" }, { status: 504 });
 }
