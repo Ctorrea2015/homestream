@@ -160,6 +160,8 @@ struct JarvisView: View {
                             startPoint: .topLeading, endPoint: .bottomTrailing))
                         .frame(width: 168, height: 168)
                         .shadow(color: Color.orange.opacity(0.55), radius: 34)
+                        .scaleEffect(phase ? 1.04 : 0.96)
+                        .animation(.easeInOut(duration: 2).repeatForever(autoreverses: true), value: phase)
                     Circle().fill(Color.black.opacity(0.20)).frame(width: 126, height: 126)
                     HStack(spacing: 5) {
                         ForEach(0..<5, id: \.self) { i in
