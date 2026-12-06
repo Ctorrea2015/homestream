@@ -23,11 +23,17 @@ export async function POST(request) {
   // 25s+ — past the iPhone's fetch timeout — so it fell back to the iOS voice
   // and Jarvis sounded "different". Speak only a short, clean version; the
   // full reply stays visible in the HUD.
-  const text = String(body?.text || "")
+  const cleaned = String(body?.text || "")
     .replace(/[*_`#>+~|\[\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 240);
+    .slice(0, 1000);
+  // Speak only the leading sentence (two if the first is very short) — the
+  // full answer stays on screen. 240 chars still cost ~16s on the Pi CPU.
+  const parts = cleaned.match(/[^.!?]+[.!?]*/g) || [cleaned];
+  let text = (parts[0] || "").trim();
+  if (text.length < 40 && parts[1]) text = `${text} ${parts[1].trim()}`;
+  text = text.slice(0, 160);
   if (!text) return NextResponse.json({ error: "Provide text" }, { status: 400 });
 
   const cacheKey = text.toLowerCase().replace(/\s+/g, " ").trim();
