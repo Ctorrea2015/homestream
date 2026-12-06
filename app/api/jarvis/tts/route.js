@@ -4,6 +4,13 @@ import { jarvisConfig } from "@/lib/jarvis";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Jarvis replies are formulaic ("I've started playing X on the TV"). Cache
+// generated audio so a repeated command speaks instantly instead of paying
+// another ~2s of CPU synthesis on the Pi.
+const g = globalThis;
+if (!g.__hsTtsCache) g.__hsTtsCache = new Map(); // text → { audio, at }
+const TTS_TTL = 60 * 60 * 1000;
+
 /**
  * POST /api/jarvis/tts  { text: "I've started playing ESPN on the TV." }
  * Returns MP3 audio in Jarvis's Eleven Labs voice. The API key stays on the
@@ -14,6 +21,14 @@ export async function POST(request) {
   try { body = await request.json(); } catch {}
   const text = String(body?.text || "").replace(/[\x00-\x1f]/g, " ").trim().slice(0, 1000);
   if (!text) return NextResponse.json({ error: "Provide text" }, { status: 400 });
+
+  const cacheKey = text.toLowerCase().replace(/\s+/g, " ").trim();
+  const cached = g.__hsTtsCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < TTS_TTL) {
+    return new Response(cached.audio, {
+      headers: { "Content-Type": cached.type, "Cache-Control": "no-store", "X-TTS-Cache": "hit" },
+    });
+  }
 
   const cfg = await jarvisConfig();
 
@@ -28,10 +43,11 @@ export async function POST(request) {
     if (local.ok) {
       const audio = await local.arrayBuffer();
       if (audio.byteLength > 1000) {
+        const type = local.headers.get("content-type") || "audio/wav";
         console.log(`[jarvis-tts] local Pocket TTS: ${audio.byteLength} bytes`);
-        return new Response(audio, {
-          headers: { "Content-Type": local.headers.get("content-type") || "audio/wav", "Cache-Control": "no-store" },
-        });
+        g.__hsTtsCache.set(cacheKey, { audio: Buffer.from(audio), type, at: Date.now() });
+        if (g.__hsTtsCache.size > 100) g.__hsTtsCache.delete(g.__hsTtsCache.keys().next().value);
+        return new Response(audio, { headers: { "Content-Type": type, "Cache-Control": "no-store" } });
       }
     }
   } catch (e) {
@@ -65,7 +81,9 @@ export async function POST(request) {
       return NextResponse.json({ error: `Eleven Labs HTTP ${r.status}: ${detail}` }, { status: 502 });
     }
     const audio = await r.arrayBuffer();
-    console.log(`[jarvis-tts] generated ${audio.byteLength} bytes for ${text.length} chars`);
+    console.log(`[jarvis-tts] Eleven Labs generated ${audio.byteLength} bytes for ${text.length} chars`);
+    g.__hsTtsCache.set(cacheKey, { audio: Buffer.from(audio), type: "audio/mpeg", at: Date.now() });
+    if (g.__hsTtsCache.size > 100) g.__hsTtsCache.delete(g.__hsTtsCache.keys().next().value);
     return new Response(audio, {
       headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" },
     });
