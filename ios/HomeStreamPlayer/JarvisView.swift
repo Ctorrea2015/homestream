@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Jarvis HUD — Stark-industry style console with live Pi stats and voice control.
+/// Missy HUD — East Texas Neon: plum backdrop, amber glow, a little sass.
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
     @StateObject private var speech = SpeechCoordinator()
@@ -15,156 +15,37 @@ struct JarvisView: View {
     @State private var stats: API.SystemStats?
     @State private var status: [String: Bool] = [:]
     @State private var phase = false
-    @State private var toolsExpanded = false
 
-    private let cyan = Color(red: 0.0, green: 0.92, blue: 1.0)
+    private let accent = Color(red: 1.0, green: 0.55, blue: 0.15)
+    private let plumTop = Color(red: 0.12, green: 0.04, blue: 0.08)
+    private let plumBottom = Color(red: 0.04, green: 0.02, blue: 0.05)
+    private let quickCommands = [
+        "Missy, play The Hunchback",
+        "Missy, play ESPN",
+        "Missy, play Fear Factor season 1 episode 3",
+        "Missy, what channels do we have?",
+    ]
 
     var body: some View {
         ZStack {
-            Color(red: 0.01, green: 0.04, blue: 0.07).ignoresSafeArea()
-            // faint grid
-            VStack(spacing: 0) { ForEach(0..<28, id: \.self) { _ in
-                Rectangle().fill(cyan.opacity(0.035)).frame(height: 1)
-            }}.ignoresSafeArea()
+            LinearGradient(colors: [plumTop, plumBottom], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
 
             ScrollView {
-                VStack(spacing: 16) {
-                    // ── Header ─────────────────────────────────────────
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("J.A.R.V.I.S.").font(.system(.title3, design: .monospaced)).bold().foregroundStyle(cyan)
-                            Text("HomeStream command interface").font(.caption2).foregroundStyle(cyan.opacity(0.6))
-                        }
-                        Spacer()
-                        Text(stats?.ip ?? "—").font(.caption2.monospacedDigit()).foregroundStyle(cyan.opacity(0.7))
-                    }
-                    .padding(.horizontal)
-
-                    // ── Animated core ──────────────────────────────────
-                    ZStack {
-                        ForEach(0..<4, id: \.self) { i in
-                            Circle()
-                                .stroke(cyan.opacity(0.10 + Double(i) * 0.05), lineWidth: 1)
-                                .frame(width: 150 + CGFloat(i * 34), height: 150 + CGFloat(i * 34))
-                                .rotationEffect(.degrees(phase ? (i % 2 == 0 ? 360 : -360) : 0))
-                        }
-                        Circle().stroke(cyan.opacity(0.5), lineWidth: 2)
-                            .frame(width: 110, height: 110)
-                        ZStack {
-                            Circle().fill(cyan.opacity(0.12)).frame(width: 96, height: 96)
-                            Image(systemName: speech.listening ? "mic.fill" : (speech.speaking ? "waveform" : "sparkles"))
-                                .font(.system(size: 36)).foregroundStyle(cyan)
-                        }
-                    }
-                    .frame(height: 230)
-                    .onAppear { withAnimation(.linear(duration: 18).repeatForever(autoreverses: false)) { phase = true } }
-
-                    // ── Live stat rings ─────────────────────────────────
-                    HStack(spacing: 14) {
-                        StatRing(label: "CPU", value: Double(stats?.cpu ?? 0), maxValue: 100, text: "\(stats?.cpu ?? 0)%", cyan: cyan)
-                        StatRing(label: "RAM", value: Double(stats?.ramUsedGB ?? 0), maxValue: Double(stats?.ramTotalGB ?? 1),
-                                 text: "\(stats?.ramUsedGB ?? 0)/\(stats?.ramTotalGB ?? 0)G", cyan: cyan)
-                        StatRing(label: "DISK", value: Double(stats?.diskFreeGB ?? 0), maxValue: 120,
-                                 text: "\(stats?.diskFreeGB ?? 0)G", cyan: cyan)
-                    }
-                    .padding(.horizontal)
-
-                    // ── Tool status ─────────────────────────────────────
-                    HStack(spacing: 8) {
-                        StatusPill(name: "ENGINE", on: true, cyan: cyan)
-                        StatusPill(name: "IPTV", on: true, cyan: cyan)
-                        StatusPill(name: "GEMINI", on: status["configured"] ?? false, cyan: cyan)
-                        StatusPill(name: "LOCAL AI", on: status["ollama"] ?? false, cyan: cyan)
-                        StatusPill(name: "PROJECTOR", on: status["broadlink"] ?? false, cyan: cyan)
-                        StatusPill(name: "FIRE TV", on: status["firetv"] ?? false, cyan: cyan)
-                    }
-                    .padding(.horizontal)
-
-                    // ── Console ─────────────────────────────────────────
-                    VStack(spacing: 10) {
-                        HStack {
-                            Image(systemName: "chevron.right").foregroundStyle(cyan)
-                            TextField("Issue a command…", text: $command)
-                                .textFieldStyle(.plain).foregroundStyle(cyan).font(.system(.body, design: .monospaced))
-                                .submitLabel(.go).onSubmit { Task { await ask() } }
-                        }
-                        .padding(12).background(cyan.opacity(0.07)).cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(cyan.opacity(0.25), lineWidth: 1))
-
-                        HStack(spacing: 10) {
-                            Button {
-                                Task {
-                                    if speech.listening { speech.stopListening() }
-                                    else { voiceHandled = false; await speech.startListening() }
-                                }
-                            } label: {
-                                Label(speech.listening ? "LISTENING" : "VOICE INPUT",
-                                      systemImage: speech.listening ? "mic.slash.fill" : "mic.fill")
-                                    .font(.caption.bold()).frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered).tint(cyan)
-
-                            Button { Task { await ask() } } label: {
-                                if busy { ProgressView().tint(cyan).frame(maxWidth: .infinity) }
-                                else { Label("EXECUTE", systemImage: "paperplane.fill").font(.caption.bold()).frame(maxWidth: .infinity) }
-                            }
-                            .buttonStyle(.borderedProminent).tint(cyan)
-                            .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-                        if !speech.transcript.isEmpty && speech.listening {
-                            Text("> \(speech.transcript)").font(.caption.monospaced()).foregroundStyle(cyan.opacity(0.8))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        if !speech.errorText.isEmpty {
-                            Text(speech.errorText).font(.caption2).foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal)
-
-                    // ── Output ──────────────────────────────────────────
-                    if !reply.isEmpty || !error.isEmpty || !steps.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("// RESPONSE").font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
-                                Spacer()
-                                if !reply.isEmpty {
-                                    if speech.speaking {
-                                        Text("SPEAKING").font(.caption2.bold()).foregroundStyle(cyan)
-                                    }
-                                    Button { speech.speak(reply) } label: { Image(systemName: "speaker.wave.2.fill") }
-                                    Button { speech.stopSpeaking() } label: { Image(systemName: "speaker.slash.fill") }
-                                }
-                            }
-                            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
-                            if !reply.isEmpty { Text(reply).font(.callout.monospaced()).foregroundStyle(cyan) }
-                            ForEach(steps, id: \.self) { line in
-                                Text(line).font(.caption2.monospaced()).foregroundStyle(cyan.opacity(0.7))
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12).background(cyan.opacity(0.05)).cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(cyan.opacity(0.2), lineWidth: 1))
-                        .padding(.horizontal)
-                    }
-
-                    // ── Quick commands ──────────────────────────────────
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("// QUICK COMMANDS").font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
-                        ForEach(["Jarvis, play The Hunchback", "Jarvis, play ESPN", "Jarvis, play Fear Factor season 1 episode 3", "Jarvis, what channels do we have?"], id: \.self) { s in
-                            Button { command = s; Task { await ask() } } label: {
-                                Text(s).font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading)
-                            }.buttonStyle(.plain).foregroundStyle(cyan.opacity(0.85))
-                        }
-                        Text("// VOICE v2 · FINAL RESULT + FALLBACK")
-                            .font(.caption2.monospaced()).foregroundStyle(cyan.opacity(0.35))
-                            .padding(.top, 8)
-                    }
-                    .padding(.horizontal).padding(.bottom, 20)
+                VStack(spacing: 18) {
+                    header
+                    orb
+                    statusLine
+                    console
+                    if !reply.isEmpty || !error.isEmpty || !steps.isEmpty { responseCard }
+                    quickRow
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 26)
             }
         }
-        .navigationTitle("Jarvis")
+        .navigationTitle("Missy")
         .sheet(item: $playing) { stream in
             // Live IPTV needs the live player: the movie player applies a saved
             // resume position to the rolling HLS window (seek into deleted
@@ -174,14 +55,11 @@ struct JarvisView: View {
                let u = stream.streamURL {
                 IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
             } else {
-                PlayerView(stream: stream, title: stream.title, resumeKey: "jarvis-\(stream.title)")
+                PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
             }
         }
         .onAppear {
-            // Give the speech coordinator the Pi URL for Eleven Labs TTS.
             speech.baseURL = settings.base
-            // Hands-free: EVERY time the HUD opens, start listening. Speak,
-            // then pause — the recognizer finalizes and submits on its own.
             voiceHandled = false
             if !speech.listening { Task { await speech.startListening() } }
         }
@@ -190,7 +68,6 @@ struct JarvisView: View {
             refreshStats()
         }
         .onChange(of: playing != nil) { active in
-            // Don't leave the mic running behind a full-screen player.
             if active {
                 speech.autoRelisten = false
                 if speech.listening { speech.stopListening() }
@@ -201,8 +78,6 @@ struct JarvisView: View {
             speech.stopSpeaking()
         }
         .onChange(of: speech.finalText) { text in
-            // Submitted only after the recognizer's FINAL result — a quick
-            // "hi" isn't lost while its partial transcript is still empty.
             guard !text.isEmpty, !voiceHandled else { return }
             voiceHandled = true
             speech.finalText = ""
@@ -210,12 +85,7 @@ struct JarvisView: View {
             Task { await self.ask(text: text) }
         }
         .onChange(of: speech.listening) { listening in
-            // Conversation mode reopens the mic on its own — reset the guard
-            // for the next command (otherwise turn 2 is silently ignored).
             if listening { voiceHandled = false; return }
-            // Fallback: if the final-result callback is missed, use whatever
-            // text the recognizer already delivered. voiceHandled prevents a
-            // double submit when both paths fire.
             guard !voiceHandled else { return }
             let t = speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !t.isEmpty else { return }
@@ -225,6 +95,230 @@ struct JarvisView: View {
             Task { await self.ask(text: t) }
         }
     }
+
+    // MARK: - Pieces
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("M.I.S.S.Y.")
+                        .font(.system(.title2, design: .monospaced)).bold()
+                        .foregroundStyle(.white)
+                    Text("EAST TEXAS NEON")
+                        .font(.system(size: 9, design: .monospaced)).bold()
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(accent.opacity(0.08))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(accent.opacity(0.55), lineWidth: 1))
+                }
+                Text("Everything's running, don't break it.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack(spacing: 5) {
+                    Circle().fill(.green).frame(width: 6, height: 6)
+                    Text(stats?.ip ?? "—").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                }
+                HStack(spacing: 4) {
+                    Text("Pi 5").font(.caption2.bold())
+                    Image(systemName: "chevron.down").font(.caption2)
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .background(accent.opacity(0.08))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 1))
+            }
+        }
+    }
+
+    private var orb: some View {
+        VStack(spacing: 12) {
+            Button {
+                Task {
+                    if speech.listening { speech.stopListening() }
+                    else { voiceHandled = false; await speech.startListening() }
+                }
+            } label: {
+                ZStack {
+                    // Rotating dashed rings — dashes make the motion visible.
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle()
+                            .stroke(accent.opacity(0.10 + Double(i) * 0.08),
+                                    style: StrokeStyle(lineWidth: 1.5, dash: [6, 10]))
+                            .frame(width: 190 + CGFloat(i * 28), height: 190 + CGFloat(i * 28))
+                            .rotationEffect(.degrees(phase ? (i % 2 == 0 ? 360 : -360) : 0))
+                            .animation(.linear(duration: 14 + Double(i) * 5).repeatForever(autoreverses: false), value: phase)
+                    }
+                    Circle()
+                        .fill(LinearGradient(
+                            colors: [Color(red: 1.0, green: 0.75, blue: 0.28),
+                                     Color(red: 1.0, green: 0.27, blue: 0.10)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 168, height: 168)
+                        .shadow(color: Color.orange.opacity(0.55), radius: 34)
+                    Circle().fill(Color.black.opacity(0.20)).frame(width: 126, height: 126)
+                    HStack(spacing: 5) {
+                        ForEach(0..<5, id: \.self) { i in
+                            Capsule().fill(.white)
+                                .frame(width: 4, height: [14, 30, 44, 26, 16][i])
+                        }
+                    }
+                    .opacity(0.95)
+                    .scaleEffect(phase ? 1.18 : 0.82)
+                    .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: phase)
+                }
+                .frame(width: 250, height: 250)
+            }
+            .buttonStyle(.plain)
+            .onAppear {
+                withAnimation(.linear(duration: 14).repeatForever(autoreverses: false)) { phase = true }
+            }
+
+            VStack(spacing: 3) {
+                Text("TAP ORB OR PICK A COMMAND")
+                    .font(.system(.caption, design: .monospaced)).bold()
+                    .foregroundStyle(accent)
+                Text("“Play it on the projector.”")
+                    .font(.caption2.italic()).foregroundStyle(.white.opacity(0.45))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var statusLine: some View {
+        VStack(spacing: 7) {
+            HStack(spacing: 7) {
+                StatusPill(name: "ENGINE", on: true, accent: accent)
+                StatusPill(name: "IPTV", on: true, accent: accent)
+                StatusPill(name: "GEMINI", on: status["configured"] ?? false, accent: accent)
+                StatusPill(name: "LOCAL AI", on: status["ollama"] ?? false, accent: accent)
+                StatusPill(name: "FIRE TV", on: status["firetv"] ?? false, accent: accent)
+            }
+            if let s = stats {
+                Text("CPU \(s.cpu)%   •   RAM \(s.ramUsedGB)/\(s.ramTotalGB)G   •   DISK \(s.diskFreeGB)G free")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.35))
+            }
+        }
+    }
+
+    private var console: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles").foregroundStyle(accent)
+                TextField("Tell Missy what to do…", text: $command)
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(.white)
+                    .font(.system(.body, design: .monospaced))
+                    .submitLabel(.go)
+                    .onSubmit { Task { await ask() } }
+                if busy { ProgressView().tint(accent) }
+                Button { Task { await ask() } } label: {
+                    Text("Send").font(.caption.bold()).foregroundStyle(Color(red: 0.12, green: 0.04, blue: 0.06))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .disabled(busy || command.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(12)
+            .background(Color.white.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.35), lineWidth: 1))
+
+            Button {
+                Task {
+                    if speech.listening { speech.stopListening() }
+                    else { voiceHandled = false; await speech.startListening() }
+                }
+            } label: {
+                Label(speech.listening ? "LISTENING — TAP TO STOP" : "TALK TO MISSY",
+                      systemImage: speech.listening ? "mic.slash.fill" : "mic.fill")
+                    .font(.caption.bold()).frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(accent)
+                    .background(accent.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent.opacity(0.35), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+
+            if !speech.transcript.isEmpty && speech.listening {
+                Text("> \(speech.transcript)").font(.caption.monospaced())
+                    .foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !speech.errorText.isEmpty {
+                Text(speech.errorText).font(.caption2).foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var responseCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("MISSY").font(.caption2.bold()).foregroundStyle(accent)
+                Spacer()
+                Text(speech.speaking ? "Local Voice • speaking" : "Local Voice • ready")
+                    .font(.caption2).foregroundStyle(.white.opacity(0.4))
+                if !reply.isEmpty {
+                    Button { speech.speak(reply) } label: {
+                        Image(systemName: "speaker.wave.2.fill").foregroundStyle(accent)
+                    }
+                    Button { speech.stopSpeaking() } label: {
+                        Image(systemName: "speaker.slash.fill").foregroundStyle(.white.opacity(0.5))
+                    }
+                }
+            }
+            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
+            if !reply.isEmpty {
+                Text("“\(reply)”").font(.callout).foregroundStyle(.white)
+            }
+            ForEach(steps, id: \.self) { line in
+                Text(line).font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.45))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.white.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.30), lineWidth: 1))
+    }
+
+    private var quickRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("TRY ME").font(.caption2.bold()).foregroundStyle(accent)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(quickCommands, id: \.self) { s in
+                        Button {
+                            command = s
+                            Task { await ask() }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "sparkles")
+                                Text("“\(s.replacingOccurrences(of: "Missy, ", with: ""))”")
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(accent.opacity(0.06))
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(accent.opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Text("// VOICE v2 · FINAL RESULT + FALLBACK")
+                .font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.25))
+        }
+    }
+
+    // MARK: - Logic
 
     func loadStatus() async {
         struct S: Decodable {
@@ -261,7 +355,7 @@ struct JarvisView: View {
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
         if let url = result.streamURL, let u = URL(string: url) {
-            playing = API.Stream(title: result.streamTitle ?? "Jarvis", url: u.absoluteString, behaviorHints: nil)
+            playing = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
             steps.append("▶ Playing on this iPhone")
         }
         if autoSpeak && error.isEmpty { speech.speak(reply) }
@@ -270,37 +364,16 @@ struct JarvisView: View {
 
 // MARK: - HUD components
 
-struct StatRing: View {
-    let label: String
-    let value: Double
-    let maxValue: Double
-    let text: String
-    let cyan: Color
-    var body: some View {
-        VStack(spacing: 2) {
-            ZStack {
-                Circle().stroke(cyan.opacity(0.15), lineWidth: 6)
-                Circle().trim(from: 0, to: CGFloat(min(Swift.max(0, value / Swift.max(1, maxValue)), 1)))
-                    .stroke(cyan, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text(text).font(.caption2.monospacedDigit()).foregroundStyle(cyan)
-            }
-            .frame(width: 78, height: 78)
-            Text(label).font(.caption2.bold()).foregroundStyle(cyan.opacity(0.7))
-        }
-    }
-}
-
 struct StatusPill: View {
     let name: String
     let on: Bool
-    let cyan: Color
+    let accent: Color
     var body: some View {
         Text(name).font(.caption2.bold())
             .padding(.horizontal, 7).padding(.vertical, 4)
-            .foregroundStyle(on ? cyan : .gray)
-            .background((on ? cyan : .gray).opacity(on ? 0.14 : 0.08))
+            .foregroundStyle(on ? accent : .gray)
+            .background((on ? accent : .gray).opacity(on ? 0.14 : 0.08))
             .clipShape(Capsule())
-            .overlay(Capsule().stroke((on ? cyan : .gray).opacity(0.35), lineWidth: 1))
+            .overlay(Capsule().stroke((on ? accent : .gray).opacity(0.35), lineWidth: 1))
     }
 }

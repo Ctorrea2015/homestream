@@ -4,6 +4,13 @@ import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat } from "@/lib/jarvis";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const ASSISTANT_NAME = "Missy";
+const SYSTEM_PROMPT =
+  `You are ${ASSISTANT_NAME}, the voice assistant for HomeStream. ` +
+  `Be brief and conversational — your replies are read aloud. ` +
+  `If asked who you are, say you are ${ASSISTANT_NAME}. ` +
+  `Use the provided tools to play movies, live TV channels, and control the Fire TV.`;
+
 // "on the TV / Firestick / cast it" must ALWAYS launch on the Fire TV.
 // Gemini 3.x sometimes calls play_channel and then just narrates "playing on
 // the TV" without ever calling firetv_play — so enforce it here instead of
@@ -66,7 +73,7 @@ export async function POST(request) {
         let res = null;
         for (const model of models) {
           try {
-            res = await ai.models.generateContent({ model, contents, config: { tools: JARVIS_TOOLS } });
+            res = await ai.models.generateContent({ model, contents, config: { tools: JARVIS_TOOLS, systemInstruction: SYSTEM_PROMPT } });
             break;
           } catch (e) {
             genError = String(e?.message || e);
@@ -119,7 +126,7 @@ export async function POST(request) {
   // ---- Ollama local fallback (zero quota, offline) -----------------------
   if (cfg.ollama.enabled) {
     try {
-      const messages = [{ role: "user", content: command }];
+      const messages = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: command }];
       for (let turn = 0; turn < 6; turn++) {
         const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
         if (out.text && !out.calls.length) {
@@ -156,7 +163,7 @@ export async function POST(request) {
 export async function GET() {
   const cfg = await jarvisConfig();
   return NextResponse.json({
-    name: "Jarvis",
+    name: ASSISTANT_NAME,
     configured: !!cfg.apiKey,
     model: cfg.model,
     tools: ["play_movie", "projector_power", "firetv_play"],
