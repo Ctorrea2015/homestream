@@ -60,6 +60,7 @@ struct JarvisView: View {
         }
         .onAppear {
             speech.baseURL = settings.base
+            speech.prewarmAck()
             voiceHandled = false
             if !speech.listening { Task { await speech.startListening() } }
         }
@@ -353,6 +354,7 @@ struct JarvisView: View {
         let text = (override ?? command).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         busy = true; error = ""; reply = ""; steps = []
+        if autoSpeak { speech.playAck() }
         let result = await API(base: settings.base).jarvis(text)
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false

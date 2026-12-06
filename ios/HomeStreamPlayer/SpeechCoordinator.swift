@@ -23,6 +23,9 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var silenceTask: Task<Void, Never>?
     private var audioPlayer: AVAudioPlayer?
     private var ttsTask: Task<Void, Never>?
+    private var ackPlayer: AVAudioPlayer?
+    private var ackTask: Task<Void, Never>?
+    private let ackText = "On it, sugar."
     /// Pi base URL — used to fetch Jarvis's Eleven Labs voice.
     var baseURL: URL?
     /// After Jarvis finishes speaking, reopen the mic for the next command.
@@ -141,8 +144,37 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         if !text.isEmpty { finalText = text }
     }
 
-    /// Jarvis speaks the reply aloud — his Eleven Labs voice when configured,
-    /// otherwise the built-in iOS voice.
+    /// Warm the short acknowledgement in the Pi's TTS cache at HUD open, so
+    /// the first command also gets an instant "On it, sugar." instead of a
+    /// 2s wait. Only fetches — nothing is played.
+    func prewarmAck() {
+        guard let base = baseURL else { return }
+        Task { @MainActor in _ = await Self.customVoiceAudio(base: base, text: self.ackText) }
+    }
+
+    /// Play a quick cloned-voice acknowledgement the moment a command is
+    /// submitted. The real reply interrupts it when ready.
+    func playAck() {
+        guard let base = baseURL else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
+        try? session.setActive(true, options: .notifyOthersOnDeactivation)
+        ackTask?.cancel()
+        ackTask = Task { @MainActor in
+            guard let data = await Self.customVoiceAudio(base: base, text: self.ackText),
+                  !Task.isCancelled else { return }
+            do {
+                let p = try AVAudioPlayer(data: data)
+                p.volume = 0.9
+                p.prepareToPlay()
+                self.ackPlayer = p
+                p.play()
+            } catch {}
+        }
+    }
+
+    /// Missy speaks the reply aloud — her cloned voice from the Pi when
+    /// available, otherwise the built-in iOS voice.
     func speak(_ text: String) {
         guard !text.isEmpty else { return }
         // Voice input leaves the session in .record and deactivated. Without
@@ -151,6 +183,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         synthesizer.stopSpeaking(at: .immediate)
+        ackTask?.cancel(); ackPlayer?.stop(); ackPlayer = nil
         audioPlayer?.stop()
         audioPlayer = nil
         autoRelisten = true
@@ -209,6 +242,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
 
     func stopSpeaking() {
         autoRelisten = false
+        ackTask?.cancel(); ackPlayer?.stop(); ackPlayer = nil
         ttsTask?.cancel(); ttsTask = nil
         audioPlayer?.stop(); audioPlayer = nil
         synthesizer.stopSpeaking(at: .immediate)
