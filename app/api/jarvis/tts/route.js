@@ -19,7 +19,15 @@ const TTS_TTL = 60 * 60 * 1000;
 export async function POST(request) {
   let body = {};
   try { body = await request.json(); } catch {}
-  const text = String(body?.text || "").replace(/[\x00-\x1f]/g, " ").trim().slice(0, 1000);
+  // Long markdown replies ("* **Category:** A, B, C") made synthesis take
+  // 25s+ — past the iPhone's fetch timeout — so it fell back to the iOS voice
+  // and Jarvis sounded "different". Speak only a short, clean version; the
+  // full reply stays visible in the HUD.
+  const text = String(body?.text || "")
+    .replace(/[*_`#>+~|\[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
   if (!text) return NextResponse.json({ error: "Provide text" }, { status: 400 });
 
   const cacheKey = text.toLowerCase().replace(/\s+/g, " ").trim();

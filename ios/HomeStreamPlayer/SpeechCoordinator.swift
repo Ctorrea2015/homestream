@@ -182,7 +182,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         var req = URLRequest(url: base.appendingPathComponent("/api/jarvis/tts"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 25
+        req.timeoutInterval = 45   // long replies can take ~26s on the Pi CPUs
         req.httpBody = try? JSONEncoder().encode(["text": text])
         guard let (data, res) = try? await URLSession.shared.data(for: req),
               (res as? HTTPURLResponse)?.statusCode == 200 else { return nil }
