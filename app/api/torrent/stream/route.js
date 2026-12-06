@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getTorrent, pickVideoFile, prioritizePieces } from "@/lib/torrent";
 import { qbEnsureTorrent, qbReadRange, qbAvailable } from "@/lib/qbittorrent";
-import { rqEnsureTorrent, rqWaitForData, riptideHost } from "@/lib/rqbit";
+import { rqEnsureTorrent, rqWaitForData } from "@/lib/rqbit";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { touchStream, openStream, closeStream } from "@/lib/idleTorrents";
@@ -180,13 +180,6 @@ export async function GET(request) {
   // (black screen) even when stats report bytes. Riptide remains the RESOLVER's
   // primary (seeder gate + byte verification) — just not the byte server.
   const engines = [];
-  // Riptide is the primary engine everywhere else (resolver, seeder gate,
-  // verification) — try it FIRST for bytes too now that its byte-wait uses
-  // verified pieces and a zero-data stream falls through to qB, its backend.
-  const riptide = await riptideHost().catch(() => null);
-  if (riptide && (!engine || engine === "riptide")) {
-    engines.push({ name: "Riptide", host: riptide, forced: engine === "riptide" });
-  }
   if (!engine || engine === "rqbit") engines.push({ name: "rqbit", host: null, forced: engine === "rqbit" });
   for (const eng of engines) {
     const fails = rqFail(eng.name);
@@ -291,7 +284,7 @@ export async function GET(request) {
   // A forced engine that wasn't served above must NOT fall through to
   // webtorrent — that makes diagnostics prove nothing.
   if (engine === "riptide") {
-    return NextResponse.json({ error: "Riptide host not configured (forced ?engine=riptide)" }, { status: 504 });
+    return NextResponse.json({ error: "Riptide is not configured (forced ?engine=riptide)" }, { status: 504 });
   }
 
   // ---- webtorrent (last resort) ---------------------------------------------------
