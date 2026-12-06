@@ -25,7 +25,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var ttsTask: Task<Void, Never>?
     private var ackPlayer: AVAudioPlayer?
     private var ackTask: Task<Void, Never>?
-    private let ackText = "Yeah, yeah, I'm in it."
+    private let ackText = "Yeah, yeah, I'm on it."
     /// Pi base URL — used to fetch Jarvis's Eleven Labs voice.
     var baseURL: URL?
     /// After Jarvis finishes speaking, reopen the mic for the next command.
