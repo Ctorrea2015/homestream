@@ -11,6 +11,8 @@ struct JarvisView: View {
     @State private var busy = false
     @State private var autoSpeak = true
     @State private var playing: API.Stream?
+    @State private var activeStream: API.Stream?
+    @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
     @State private var stats: API.SystemStats?
     @State private var status: [String: Bool] = [:]
@@ -38,6 +40,7 @@ struct JarvisView: View {
                     statusLine
                     console
                     if !reply.isEmpty || !error.isEmpty || !steps.isEmpty { responseCard }
+                    nowPlayingCard
                     quickRow
                 }
                 .padding(.horizontal, 16)
@@ -291,6 +294,50 @@ struct JarvisView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.30), lineWidth: 1))
     }
 
+    @ViewBuilder
+    private var nowPlayingCard: some View {
+        if let stream = activeStream {
+            HStack(spacing: 12) {
+                ZStack {
+                    LinearGradient(
+                        colors: [accent, Color(red: 0.82, green: 0.16, blue: 0.20)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing)
+                    VStack(spacing: 2) {
+                        Text("1080P").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                        Text("MKV").font(.system(size: 9)).foregroundStyle(.white.opacity(0.8))
+                    }
+                }
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("\(engineName.uppercased()) • READY TO STREAM")
+                            .font(.caption2.bold()).foregroundStyle(accent).lineLimit(1)
+                        Spacer()
+                        Text("Direct Play").font(.caption2).foregroundStyle(.white.opacity(0.45))
+                    }
+                    Text("Playing: \(stream.title)")
+                        .font(.subheadline).foregroundStyle(.white).lineLimit(1)
+                    ProgressView().tint(accent).frame(height: 4)
+                }
+
+                Button { playing = stream } label: {
+                    Image(systemName: "play.fill").font(.title3)
+                        .foregroundStyle(Color(red: 0.12, green: 0.04, blue: 0.06))
+                        .frame(width: 44, height: 44)
+                        .background(accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            .background(Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(accent.opacity(0.30), lineWidth: 1))
+        }
+    }
+
     private var quickRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("TRY ME").font(.caption2.bold()).foregroundStyle(accent)
@@ -359,7 +406,10 @@ struct JarvisView: View {
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
         if let url = result.streamURL, let u = URL(string: url) {
-            playing = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
+            let stream = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
+            engineName = result.engine ?? "HomeStream"
+            activeStream = stream
+            playing = stream
             steps.append("▶ Playing on this iPhone")
         }
         if autoSpeak && error.isEmpty { speech.speak(reply) }
