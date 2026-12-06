@@ -25,6 +25,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var ttsTask: Task<Void, Never>?
     private var ackPlayer: AVAudioPlayer?
     private var ackTask: Task<Void, Never>?
+    private var pendingReply: String?
     private let ackText = "Yeah, yeah, I'm on it."
     /// Pi base URL — used to fetch Jarvis's Eleven Labs voice.
     var baseURL: URL?
@@ -160,11 +161,14 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         ackTask?.cancel()
+        ackPlayer?.stop(); ackPlayer = nil
+        pendingReply = nil
         ackTask = Task { @MainActor in
             guard let data = await Self.customVoiceAudio(base: base, text: self.ackText),
                   !Task.isCancelled else { return }
             do {
                 let p = try AVAudioPlayer(data: data)
+                p.delegate = self
                 p.volume = 0.9
                 p.prepareToPlay()
                 self.ackPlayer = p
@@ -173,17 +177,26 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         }
     }
 
-    /// Missy speaks the reply aloud — her cloned voice from the Pi when
-    /// available, otherwise the built-in iOS voice.
+    /// Missy speaks the reply aloud. If the short acknowledgement is still
+    /// playing, queue the reply so the whole line is heard instead of being
+    /// cut off at "Yeah, yeah".
     func speak(_ text: String) {
         guard !text.isEmpty else { return }
+        if let ack = ackPlayer, ack.isPlaying {
+            pendingReply = text
+            speaking = true
+            return
+        }
+        speakNow(text)
+    }
+
+    private func speakNow(_ text: String) {
         // Voice input leaves the session in .record and deactivated. Without
         // an active playback session NOTHING produces sound.
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         synthesizer.stopSpeaking(at: .immediate)
-        ackTask?.cancel(); ackPlayer?.stop(); ackPlayer = nil
         audioPlayer?.stop()
         audioPlayer = nil
         autoRelisten = true
@@ -242,6 +255,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
 
     func stopSpeaking() {
         autoRelisten = false
+        pendingReply = nil
         ackTask?.cancel(); ackPlayer?.stop(); ackPlayer = nil
         ttsTask?.cancel(); ttsTask = nil
         audioPlayer?.stop(); audioPlayer = nil
@@ -253,6 +267,15 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
 extension SpeechCoordinator: AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
+            if player === self.ackPlayer {
+                // Full acknowledgement finished — now say the queued reply.
+                self.ackPlayer = nil
+                if let pending = self.pendingReply {
+                    self.pendingReply = nil
+                    self.speakNow(pending)
+                }
+                return
+            }
             self.audioPlayer = nil
             self.speechFinished()
         }
