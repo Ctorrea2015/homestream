@@ -25,7 +25,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var ttsTask: Task<Void, Never>?
     private var ackPlayer: AVAudioPlayer?
     private var ackTask: Task<Void, Never>?
-    private let ackText = "On it, sugar."
+    private let ackText = "Yeah, yeah, I'm in it."
     /// Pi base URL — used to fetch Jarvis's Eleven Labs voice.
     var baseURL: URL?
     /// After Jarvis finishes speaking, reopen the mic for the next command.
@@ -145,7 +145,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     }
 
     /// Warm the short acknowledgement in the Pi's TTS cache at HUD open, so
-    /// the first command also gets an instant "On it, sugar." instead of a
+    /// the first command also gets an instant acknowledgement instead of a
     /// 2s wait. Only fetches — nothing is played.
     func prewarmAck() {
         guard let base = baseURL else { return }
