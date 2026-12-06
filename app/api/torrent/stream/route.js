@@ -14,6 +14,31 @@ export const dynamic = "force-dynamic";
  *  Writing to a 100%-full SD card is how the fs bitmap got corrupted (2026-11-13). */
 const MIN_FREE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
 
+/**
+ * Prove an engine's stream actually yields bytes before handing it to a
+ * player. rqbit can report "checked" pieces yet serve headers with an empty
+ * body — that is the black screen. A 1-byte Range probe with a hard timeout
+ * catches it and lets the chain fall through to qB.
+ */
+async function hasFirstBytes(url, ms = 6000) {
+  let reader = null;
+  try {
+    const r = await fetch(url, {
+      headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", Range: "bytes=0-0" },
+      signal: AbortSignal.timeout(ms),
+    });
+    if (!r.ok && r.status !== 206) return false;
+    reader = r.body?.getReader();
+    if (!reader) return false;
+    const first = await reader.read();
+    return Boolean(first.value?.length);
+  } catch {
+    return false;
+  } finally {
+    try { await reader?.cancel(); } catch {}
+  }
+}
+
 async function freeSpaceBytes() {
   try {
     const st = await fs.statfs(process.cwd());
@@ -216,13 +241,28 @@ export async function GET(request) {
         // re-resolving the torrent each time so the file index/path is fresh.
         let upstream = null;
         for (let attempt = 0; attempt < 15; attempt++) {
-          upstream = await fetch(r.streamUrl, {
-            headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
-            redirect: "follow",
-          });
+          // Timeout ONLY until headers arrive — clear the timer afterward so
+          // the long-lived body isn't cut off mid-movie.
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), 8000);
+          try {
+            upstream = await fetch(r.streamUrl, {
+              headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
+              redirect: "follow",
+              signal: ctl.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
           if (upstream.ok || upstream.status === 206 || upstream.status !== 404) break;
           if (attempt === 0) console.log(`[stream] ${eng.name}: stream 404 (file not created yet) — retrying`);
           await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        // Head-of-stream proof: a wedge that returns 200 with no body would
+        // otherwise sit on a black screen forever. Fail over to qB instead.
+        if (!(await hasFirstBytes(r.streamUrl))) {
+          console.error(`[stream] ${eng.name}: stream produced no bytes — failing over to qB`);
+          throw new Error(`${eng.name}: stream produced no bytes`);
         }
         // A 416 means the player asked for a range past THIS source's end (it
         // cached headers from a different, larger source). Forward the 416 with
