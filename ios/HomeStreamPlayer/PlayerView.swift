@@ -209,6 +209,15 @@ struct PlayerView: View {
                 .sink { tick = $0 }.store(in: &cancellables)
         }
         .onChange(of: playingOK) { ok in if ok { startTime = Date() } }
+        .onChange(of: tick) { now in
+            // Backing out and reopening always worked on a stalled first
+            // open. Recreate the player view the same way, automatically.
+            guard !playingOK, !playerFailed, playerID < 2 else { return }
+            if now.timeIntervalSince(startTime) > 12 {
+                playerID += 1
+                startTime = now
+            }
+        }
         .onDisappear { cancellables.forEach { $0.cancel() } }
         // Auto-hide the controls/menu 4s after they appear, so full screen
         // stays clean. Tapping the video brings them back (and restarts this).
