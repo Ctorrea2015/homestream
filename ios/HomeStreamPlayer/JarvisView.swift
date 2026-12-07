@@ -60,7 +60,7 @@ struct JarvisView: View {
             await loadStatus()
             refreshStats()
         }
-        .onChange(of: playing != nil) { active in
+        .onChange(of: presenter.request != nil) { active in
             if active {
                 speech.autoRelisten = false
                 if speech.listening { speech.stopListening() }
