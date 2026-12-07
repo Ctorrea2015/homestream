@@ -2,8 +2,11 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var settings: Settings
+    @EnvironmentObject var presenter: PlayerPresenter
     @State private var tab = 0
     @State private var showJarvis = false
+    @State private var playerStream: API.Stream?
+    @State private var playerLive = false
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabView(selection: $tab) {
@@ -31,6 +34,27 @@ struct RootView: View {
         }
         .sheet(isPresented: $showJarvis) {
             JarvisView()
+        }
+        .onChange(of: presenter.request?.id) { _ in
+            // Present the player from ROOT, after the Jarvis sheet is gone —
+            // a cover presented from inside an open sheet gets dropped.
+            guard let req = presenter.request else { return }
+            showJarvis = false
+            playerStream = nil
+            presenter.request = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                playerLive = req.live
+                playerStream = req.stream
+            }
+        }
+        .fullScreenCover(item: $playerStream) { stream in
+            Group {
+                if playerLive, let u = stream.streamURL {
+                    IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
+                } else {
+                    PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
+                }
+            }
         }
     }
 }

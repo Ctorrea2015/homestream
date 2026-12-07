@@ -3,6 +3,7 @@ import SwiftUI
 /// Missy HUD — East Texas Neon: plum backdrop, amber glow, a little sass.
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
+    @EnvironmentObject var presenter: PlayerPresenter
     @StateObject private var speech = SpeechCoordinator()
     @State private var command = ""
     @State private var reply = ""
@@ -10,8 +11,6 @@ struct JarvisView: View {
     @State private var error = ""
     @State private var busy = false
     @State private var autoSpeak = true
-    @State private var playing: API.Stream?
-    @State private var playerPresented = false
     @State private var activeStream: API.Stream?
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
@@ -51,22 +50,6 @@ struct JarvisView: View {
             }
         }
         .navigationTitle("Missy")
-        .fullScreenCover(item: $playing) { stream in
-            // Live IPTV needs the live player: the movie player applies a saved
-            // resume position to the rolling HLS window (seek into deleted
-            // segments -> freeze) and dismisses on VLC's .ended event (live HLS
-            // gaps fire .ended -> "it stops"). Torrents keep the movie player.
-            Group {
-                if stream.url.contains("/api/iptv/"),
-                   let u = stream.streamURL {
-                    IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
-                } else {
-                    PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
-                }
-            }
-            .onAppear { playerPresented = true }
-            .onDisappear { playerPresented = false }
-        }
         .onAppear {
             speech.baseURL = settings.base
             speech.prewarmAck()
@@ -329,7 +312,7 @@ struct JarvisView: View {
                     ProgressView().tint(accent).frame(height: 4)
                 }
 
-                Button { playing = stream } label: {
+                Button { presenter.play(stream, live: stream.url.contains("/api/iptv/")) } label: {
                     Image(systemName: "play.fill").font(.title3)
                         .foregroundStyle(Color(red: 0.12, green: 0.04, blue: 0.06))
                         .frame(width: 44, height: 44)
@@ -429,24 +412,16 @@ struct JarvisView: View {
             let stream = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
-            playing = stream
-            // iOS can drop a presentation set from an async reply even though
-            // the state is assigned. Retry by re-assigning only if the player
-            // never actually appeared (playerPresented comes from onAppear).
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if !self.playerPresented {
-                    self.playing = nil
-                    self.playing = stream
-                }
-            }
+            // Hand to the ROOT view: it closes the Jarvis sheet first, then
+            // presents the player. A cover from inside a sheet gets dropped.
+            presenter.play(stream, live: stream.url.contains("/api/iptv/"))
             steps.append("▶ Playing on this iPhone")
         }
         if autoSpeak && error.isEmpty {
             speech.speak(reply)
             // A movie just opened on this phone — never reopen the mic behind
             // the player and transcribe the film's audio as commands.
-            if playing != nil { speech.autoRelisten = false }
+            if activeStream != nil { speech.autoRelisten = false }
         }
     }
 }
