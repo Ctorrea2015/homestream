@@ -16,11 +16,10 @@ struct PlayerView: View {
     @State private var showAirPlayInfo = false
     @State private var playingOK = false
     @State private var playerFailed = false
-    // Use Apple's native player with the server's HLS transcode by default —
-    // VLCKit intermittently fails to open MKV/HEVC streams on iPhone (black
-    // screen / "Player couldn't start"). Native HLS also gives real AirPlay.
-    // VLC remains the fallback if the transcode URL can't be built.
-    @State private var useHLS = true
+    // VLC stays primary — it has played these torrent streams reliably.
+    // Native HLS/AVPlayer is the fallback if VLC fails after retrying, and
+    // the Safari button remains a last resort.
+    @State private var useHLS = false
     @State private var startTime = Date()
     @State private var tick = Date()
     @State private var cancellables: Set<AnyCancellable> = []
