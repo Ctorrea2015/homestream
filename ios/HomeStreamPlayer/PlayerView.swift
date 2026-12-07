@@ -94,11 +94,425 @@ struct PlayerView: View {
                 )
             } // end if let playURL
 
-
 Button {
     dismiss()
 } label: {
     Image(systemName: "xmark.circle.fill")
+        .font(.system(size: 34))
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(Color.black.opacity(0.6), in: Circle())
+}
+.position(x: 35, y: 55)
+.zIndex(10)
+
+if showControls {
+    VStack {
+        // Top bar
+        HStack(spacing: 16) {
+            Button {
+                withAnimation { showControls = false }
+            } label: {
+                Image(systemName: "rectangle.on.rectangle").font(.title3)
+            }
+
+            Spacer()
+
+            Button {
+                if audioTracks.count > 1 {
+                    showAudioPicker = true
+                } else {
+                    withAnimation { volume = volume > 0 ? 0 : 1 }
+                }
+            } label: {
+                Image(systemName: volume > 0 ? "speaker.wave.3.fill" : "speaker.slash.fill")
+                    .font(.subheadline)
+            }
+
+            Slider(value: $volume, in: 0...1)
+                .frame(width: 90)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+
+        Spacer()
+
+        // Center controls
+        HStack(spacing: 48) {
+            Button { seekBy(-15) } label: {
+                Image(systemName: "gobackward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+
+            Button { isPaused.toggle() } label: {
+                Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.white)
+            }
+
+            Button { seekBy(15) } label: {
+                Image(systemName: "goforward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+        }
+
+        Spacer()
+
+        // Bottom seek bar
+        VStack(spacing: 8) {
+            HStack {
+                Text(fmt(time))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+
+                Spacer()
+
+                Text("-\(fmt(max(0, duration - time)))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+
+            Slider(value: Binding(
+                get: { position },
+                set: { v in
+                    position = v
+                    saved.set(v, forKey: resumeKey)
+                    seekTo = v
+                }
+            ), in: 0...1)
+                .accentColor(.white)
+
+            HStack(spacing: 24) {
+                if audioTracks.count > 1 {
+                    Button { showAudioPicker = true } label: {
+                        Label("Audio", systemImage: "speaker.wave.2")
+                            .font(.caption)
+                    }
+                }
+
+if showControls {
+    VStack {
+        // Top bar
+        HStack(spacing: 16) {
+            Button {
+                withAnimation { showControls = false }
+            } label: {
+                Image(systemName: "rectangle.on.rectangle").font(.title3)
+            }
+
+            Spacer()
+
+            Button {
+                if audioTracks.count > 1 {
+                    showAudioPicker = true
+                } else {
+                    withAnimation { volume = volume > 0 ? 0 : 1 }
+                }
+            } label: {
+                Image(systemName: volume > 0 ? "speaker.wave.3.fill" : "speaker.slash.fill")
+                    .font(.subheadline)
+            }
+
+            Slider(value: $volume, in: 0...1)
+                .frame(width: 90)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+
+        Spacer()
+
+        // Center controls
+        HStack(spacing: 48) {
+            Button { seekBy(-15) } label: {
+                Image(systemName: "gobackward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+
+            Button { isPaused.toggle() } label: {
+                Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.white)
+            }
+
+            Button { seekBy(15) } label: {
+                Image(systemName: "goforward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+        }
+
+        Spacer()
+
+        // Bottom seek bar
+        VStack(spacing: 8) {
+            HStack {
+                Text(fmt(time))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+
+                Spacer()
+
+                Text("-\(fmt(max(0, duration - time)))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+
+            Slider(value: Binding(
+                get: { position },
+                set: { v in
+                    position = v
+                    saved.set(v, forKey: resumeKey)
+                    seekTo = v
+                }
+            ), in: 0...1)
+                .accentColor(.white)
+
+            HStack(spacing: 24) {
+                if audioTracks.count > 1 {
+                    Button { showAudioPicker = true } label: {
+                        Label("Audio", systemImage: "speaker.wave.2")
+                            .font(.caption)
+                    }
+                }
+
+                Button { showAirPlayInfo = true } label: {
+                    Label("AirPlay", systemImage: "airplayvideo")
+                        .font(.caption)
+                }
+
+                Spacer()
+                
+        .font(.system(size: 34))
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(Color.black.opacity(0.6), in: Circle())
+}
+.position(x: 35, y: 55)
+.zIndex(10)
+
+if showControls {
+    VStack {
+        // Top bar
+        HStack(spacing: 16) {
+            Button {
+                withAnimation { showControls = false }
+            } label: {
+                Image(systemName: "rectangle.on.rectangle").font(.title3)
+            }
+
+            Spacer()
+
+
+        Spacer()
+
+        // Center controls
+        HStack(spacing: 48) {
+            Button { seekBy(-15) } label: {
+                Image(systemName: "gobackward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+
+            Button { isPaused.toggle() } label: {
+                Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.white)
+            }
+
+            Button { seekBy(15) } label: {
+                Image(systemName: "goforward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+        }
+
+        Spacer()
+
+        // Bottom seek bar
+        VStack(spacing: 8) {
+            HStack {
+                Text(fmt(time))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+
+                Spacer()
+
+                Text("-\(fmt(max(0, duration - time)))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+
+            Slider(value: Binding(
+                get: { position },
+                set: { v in
+                    position = v
+                    saved.set(v, forKey: resumeKey)
+                    seekTo = v
+                }
+            ), in: 0...1)
+                .accentColor(.white)
+
+            HStack(spacing: 24) {
+                if audioTracks.count > 1 {
+                    Button { showAudioPicker = true } label: {
+                        Label("Audio", systemImage: "speaker.wave.2")
+                            .font(.caption)
+                    }
+                }
+
+                Button { showAirPlayInfo = true } label: {
+                    Label("AirPlay", systemImage: "airplayvideo")
+                        .font(.caption)
+                }
+
+                Spacer()
+
+                Button {
+                    zoom = 1.0
+                    lastZoom = 1.0
+                } label: {
+                    Image(systemName: "arrow.expand.rectangle")
+                        .font(.caption)
+                }
+            }
+            .foregroundStyle(.white.opacity(0.9))
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+}
+            
+        .font(.system(size: 34))
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(Color.black.opacity(0.6), in: Circle())
+}
+.position(x: 35, y: 55)
+.zIndex(10)
+
+if showControls {
+    VStack {
+        // Top bar
+        HStack(spacing: 16) {
+            Button {
+                withAnimation { showControls = false }
+            } label: {
+                Image(systemName: "rectangle.on.rectangle").font(.title3)
+            }
+
+            Spacer()
+
+            Button {
+                if audioTracks.count > 1 {
+                    showAudioPicker = true
+                } else {
+                    withAnimation { volume = volume > 0 ? 0 : 1 }
+                }
+            } label: {
+                Image(systemName: volume > 0 ? "speaker.wave.3.fill" : "speaker.slash.fill")
+                    .font(.subheadline)
+            }
+
+            Slider(value: $volume, in: 0...1)
+                .frame(width: 90)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+
+        Spacer()
+
+        // Center controls
+        HStack(spacing: 48) {
+            Button { seekBy(-15) } label: {
+                Image(systemName: "gobackward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+
+            Button { isPaused.toggle() } label: {
+                Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 42))
+                    .foregroundStyle(.white)
+            }
+
+            Button { seekBy(15) } label: {
+                Image(systemName: "goforward.15")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white)
+            }
+        }
+
+        Spacer()
+
+        // Bottom seek bar
+        VStack(spacing: 8) {
+            HStack {
+                Text(fmt(time))
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+
+                Spacer()
+
+                Text("-\(fmt(max(0, duration - time)))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+
+            Slider(value: Binding(
+                get: { position },
+                set: { v in
+                    position = v
+                    saved.set(v, forKey: resumeKey)
+                    seekTo = v
+                }
+            ), in: 0...1)
+                .accentColor(.white)
+
+            HStack(spacing: 24) {
+                if audioTracks.count > 1 {
+                    Button { showAudioPicker = true } label: {
+                        Label("Audio", systemImage: "speaker.wave.2")
+                            .font(.caption)
+                    }
+                }
+
+                Button { showAirPlayInfo = true } label: {
+                    Label("AirPlay", systemImage: "airplayvideo")
+                        .font(.caption)
+                }
+
+                Spacer()
+
+                Button {
+                    zoom = 1.0
+                    lastZoom = 1.0
+                } label: {
+                    Image(systemName: "arrow.expand.rectangle")
+                        .font(.caption)
+                }
+            }
+            .foregroundStyle(.white.opacity(0.9))
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+}
+
+
         .font(.system(size: 34))
         .foregroundStyle(.white)
         .padding(12)
