@@ -7,6 +7,7 @@ struct RootView: View {
     @State private var showJarvis = false
     @State private var playerStream: API.Stream?
     @State private var playerLive = false
+    @State private var pendingPlay: PlayerPresenter.Request?
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabView(selection: $tab) {
@@ -34,15 +35,21 @@ struct RootView: View {
         }
         .sheet(isPresented: $showJarvis) {
             JarvisView()
+        } onDismiss: {
+            // The sheet is fully gone — NOW present the player from root.
+            if let req = pendingPlay {
+                pendingPlay = nil
+                playerLive = req.live
+                playerStream = req.stream
+            }
         }
         .onChange(of: presenter.request?.id) { _ in
-            // Present the player from ROOT, after the Jarvis sheet is gone —
-            // a cover presented from inside an open sheet gets dropped.
             guard let req = presenter.request else { return }
-            showJarvis = false
-            playerStream = nil
             presenter.request = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if showJarvis {
+                pendingPlay = req
+                showJarvis = false
+            } else {
                 playerLive = req.live
                 playerStream = req.stream
             }
