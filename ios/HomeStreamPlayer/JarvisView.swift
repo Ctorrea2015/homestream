@@ -51,7 +51,7 @@ struct JarvisView: View {
             }
         }
         .navigationTitle("Missy")
-        .sheet(item: $playing) { stream in
+        .fullScreenCover(item: $playing) { stream in
             // Original behavior: the HUD presents the player directly.
             if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
                 IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
