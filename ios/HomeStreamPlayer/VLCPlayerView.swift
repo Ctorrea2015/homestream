@@ -23,7 +23,7 @@ struct VLCPlayerView: UIViewRepresentable {
     @Binding var selectedAudioTrack: Int
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onProgress: onProgress, onDuration: onDuration, onFinished: onFinished, onPlaying: onPlaying,
+        Coordinator(url: url, onProgress: onProgress, onDuration: onDuration, onFinished: onFinished, onPlaying: onPlaying,
                     onError: onError, onAudioTracks: onAudioTracks, selectedAudioTrack: $selectedAudioTrack,
                     seekTo: $seekTo, startPosition: startPosition, isPaused: $isPaused, volume: $volume)
     }
@@ -58,6 +58,8 @@ struct VLCPlayerView: UIViewRepresentable {
         let onFinished: () -> Void
         let onPlaying: () -> Void
         let onError: (String) -> Void
+        let url: URL
+        var retryCount = 0
         var player: VLCMediaPlayer?
         var onAudioTracks: (([(index: Int, name: String)], Int) -> Void)?
         var selectedAudioTrack: Binding<Int>
@@ -68,7 +70,7 @@ struct VLCPlayerView: UIViewRepresentable {
         var tracksReported = false
         var initialSeekDone = false
         let onDuration: (TimeInterval) -> Void
-        init(onProgress: @escaping (Float, TimeInterval) -> Void,
+        init(url: URL, onProgress: @escaping (Float, TimeInterval) -> Void,
              onDuration: @escaping (TimeInterval) -> Void,
              onFinished: @escaping () -> Void,
              onPlaying: @escaping () -> Void,
@@ -79,6 +81,7 @@ struct VLCPlayerView: UIViewRepresentable {
              startPosition: Float?,
              isPaused: Binding<Bool>,
              volume: Binding<Float>) {
+            self.url = url
             self.onProgress = onProgress; self.onDuration = onDuration; self.onFinished = onFinished
             self.onPlaying = onPlaying; self.onError = onError
             self.onAudioTracks = onAudioTracks; self.selectedAudioTrack = selectedAudioTrack
@@ -157,7 +160,23 @@ struct VLCPlayerView: UIViewRepresentable {
                     if let start = startPosition, start > 0 { p.position = start }
                 }
             case .ended: onFinished()
-            case .error: onError("VLC couldn't open this stream")
+            case .error:
+                // A transient open failure (still buffering on the Pi, brief
+                // Tailscale hiccup) used to show "Player couldn't start"
+                // immediately even though the stream worked seconds later.
+                // Retry twice before giving up.
+                if retryCount < 2 {
+                    retryCount += 1
+                    initialSeekDone = false
+                    let delay = Double(retryCount) * 1.2
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        guard let self = self, let p = self.player else { return }
+                        p.media = VLCMedia(url: self.url)
+                        p.play()
+                    }
+                } else {
+                    onError("VLC couldn't open this stream")
+                }
             default: break
             }
         }

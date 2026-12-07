@@ -163,7 +163,7 @@ struct PlayerView: View {
                     ProgressView().scaleEffect(1.5)
                     Text(playerFailed ? "Player couldn't start" : "Connecting to stream…")
                         .foregroundStyle(.white)
-                    if playerFailed || tick.timeIntervalSince(startTime) > 12 {
+                    if playerFailed || tick.timeIntervalSince(startTime) > 18 {
                         Button {
                             if let u = convertedURL { UIApplication.shared.open(u) }
                         } label: {
