@@ -111,7 +111,10 @@ struct API {
         if let s = season { items.append(URLQueryItem(name: "s", value: String(s))) }
         if let e = episode { items.append(URLQueryItem(name: "e", value: String(e))) }
         comps.queryItems = items
-        let (data, res) = try await URLSession.shared.data(from: comps.url!)
+        // Resolver can wait 90s across engines — don't cut it off at 60s.
+        var req = URLRequest(url: comps.url!)
+        req.timeoutInterval = 180
+        let (data, res) = try await URLSession.shared.data(for: req)
         struct R: Decodable { let ok: Bool; let streamUrl: String?; let title: String?; let error: String? }
         let code = (res as? HTTPURLResponse)?.statusCode ?? 0
         if code != 200 {
@@ -145,9 +148,16 @@ struct API {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONEncoder().encode(["command": command])
-        guard let (data, res) = try? await URLSession.shared.data(for: req),
-              let code = (res as? HTTPURLResponse)?.statusCode else {
-            return ("", [], nil, nil, nil, "Couldn't reach HomeStream")
+        // Movie commands can take 90s (torrent resolver + engine fallbacks).
+        // URLSession's 60s default made those look like "couldn't reach".
+        req.timeoutInterval = 180
+        let data: Data
+        let code: Int
+        do {
+            let (d, res) = try await URLSession.shared.data(for: req)
+            data = d; code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        } catch {
+            return ("", [], nil, nil, nil, "Missy request failed: \(error.localizedDescription)")
         }
         struct R: Decodable {
             let reply: String?
