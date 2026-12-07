@@ -62,6 +62,7 @@ struct VLCPlayerView: UIViewRepresentable {
         let onError: (String) -> Void
         let url: URL
         var retryCount = 0
+        var bufferingChecks = 0
         var destroyed = false
         var player: VLCMediaPlayer?
         var onAudioTracks: (([(index: Int, name: String)], Int) -> Void)?
@@ -95,15 +96,32 @@ struct VLCPlayerView: UIViewRepresentable {
         /// VLCKit sometimes opens a stream "successfully" but never starts
         /// rendering (black screen) — no error event fires. Reopen the media
         /// once if there's still no playback after a few seconds.
-        func startPlaybackWatchdog(delay: Double = 6) {
+        func startPlaybackWatchdog(delay: Double = 10) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self = self, !self.destroyed, let p = self.player else { return }
-                guard p.state != .playing, self.retryCount < 2 else { return }
+                // Buffering/opening is NORMAL for a cold torrent over Tailscale.
+                // Reopening media then caused "plays, stops, plays, stops" —
+                // the stream was fine, the watchdog was killing it.
+                switch p.state {
+                case .playing, .paused:
+                    return
+                case .buffering, .opening:
+                    self.bufferingChecks += 1
+                    if self.bufferingChecks <= 2 {
+                        self.startPlaybackWatchdog(delay: 8)   // just keep watching
+                        return
+                    }
+                    // Genuinely stuck in buffering for 25s+ — now retry.
+                default:
+                    break
+                }
+                guard self.retryCount < 2 else { return }
                 self.retryCount += 1
+                self.bufferingChecks = 0
                 self.initialSeekDone = false
                 p.media = VLCMedia(url: self.url)
                 p.play()
-                self.startPlaybackWatchdog(delay: 5)
+                self.startPlaybackWatchdog(delay: 8)
             }
         }
 
@@ -172,6 +190,7 @@ struct VLCPlayerView: UIViewRepresentable {
             switch p.state {
             case .playing:
                 onPlaying()
+                bufferingChecks = 0
                 // VLC ignores position set before playback — apply resume now.
                 if !initialSeekDone {
                     initialSeekDone = true
