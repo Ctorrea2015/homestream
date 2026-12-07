@@ -37,6 +37,7 @@ struct VLCPlayerView: UIViewRepresentable {
         context.coordinator.player = player
         player.media = VLCMedia(url: url)
         player.play()
+        context.coordinator.startPlaybackWatchdog()
         return view
     }
 
@@ -50,6 +51,7 @@ struct VLCPlayerView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.destroyed = true
         coordinator.player?.stop()
     }
 
@@ -60,6 +62,7 @@ struct VLCPlayerView: UIViewRepresentable {
         let onError: (String) -> Void
         let url: URL
         var retryCount = 0
+        var destroyed = false
         var player: VLCMediaPlayer?
         var onAudioTracks: (([(index: Int, name: String)], Int) -> Void)?
         var selectedAudioTrack: Binding<Int>
@@ -87,6 +90,21 @@ struct VLCPlayerView: UIViewRepresentable {
             self.onAudioTracks = onAudioTracks; self.selectedAudioTrack = selectedAudioTrack
             self.seekTo = seekTo; self.startPosition = startPosition
             self.isPaused = isPaused; self.volume = volume
+        }
+
+        /// VLCKit sometimes opens a stream "successfully" but never starts
+        /// rendering (black screen) — no error event fires. Reopen the media
+        /// once if there's still no playback after a few seconds.
+        func startPlaybackWatchdog(delay: Double = 6) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self = self, !self.destroyed, let p = self.player else { return }
+                guard p.state != .playing, self.retryCount < 2 else { return }
+                self.retryCount += 1
+                self.initialSeekDone = false
+                p.media = VLCMedia(url: self.url)
+                p.play()
+                self.startPlaybackWatchdog(delay: 5)
+            }
         }
 
         /// Publish the available audio tracks once VLC has parsed the media.
