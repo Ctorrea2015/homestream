@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Missy HUD — East Texas Neon: plum backdrop, amber glow, a little sass.
+/// Player opens directly from a .sheet(item:) on this HUD (original behavior).
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
     @StateObject private var speech = SpeechCoordinator()
