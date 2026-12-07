@@ -11,6 +11,7 @@ struct JarvisView: View {
     @State private var busy = false
     @State private var autoSpeak = true
     @State private var playing: API.Stream?
+    @State private var playerPresented = false
     @State private var activeStream: API.Stream?
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
@@ -50,17 +51,21 @@ struct JarvisView: View {
             }
         }
         .navigationTitle("Missy")
-        .sheet(item: $playing) { stream in
+        .fullScreenCover(item: $playing) { stream in
             // Live IPTV needs the live player: the movie player applies a saved
             // resume position to the rolling HLS window (seek into deleted
             // segments -> freeze) and dismisses on VLC's .ended event (live HLS
             // gaps fire .ended -> "it stops"). Torrents keep the movie player.
-            if stream.url.contains("/api/iptv/"),
-               let u = stream.streamURL {
-                IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
-            } else {
-                PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
+            Group {
+                if stream.url.contains("/api/iptv/"),
+                   let u = stream.streamURL {
+                    IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
+                } else {
+                    PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
+                }
             }
+            .onAppear { playerPresented = true }
+            .onDisappear { playerPresented = false }
         }
         .onAppear {
             speech.baseURL = settings.base
@@ -425,11 +430,15 @@ struct JarvisView: View {
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
             playing = stream
-            // iOS occasionally drops a sheet presented from an async reply.
-            // Retry once shortly after if it didn't take — no button tap needed.
+            // iOS can drop a presentation set from an async reply even though
+            // the state is assigned. Retry by re-assigning only if the player
+            // never actually appeared (playerPresented comes from onAppear).
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                if self.playing == nil { self.playing = stream }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if !self.playerPresented {
+                    self.playing = nil
+                    self.playing = stream
+                }
             }
             steps.append("▶ Playing on this iPhone")
         }
