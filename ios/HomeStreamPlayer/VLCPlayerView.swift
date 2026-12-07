@@ -48,7 +48,6 @@ struct VLCPlayerView: UIViewRepresentable {
         context.coordinator.applySeekIfNeeded()
         // Play/pause + volume from the parent's controls.
         context.coordinator.applyPlaybackState(isPaused: isPaused)
-        context.coordinator.applyVolume(volume)
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
@@ -151,12 +150,6 @@ struct VLCPlayerView: UIViewRepresentable {
             let target = seekTo.wrappedValue
             p.position = target
             seekTo.wrappedValue = -1
-        }
-
-        /// Volume/mute from the player's slider.
-        func applyVolume(_ value: Float) {
-            guard let p = player, p.audioVolume != value else { return }
-            p.audioVolume = value
         }
 
         /// Apply a chosen track index (called from updateUIView when binding changes).
