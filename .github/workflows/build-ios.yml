@@ -1,5 +1,7 @@
 name: Build HomeStream Player (IPA)
 
+# Build triggered on every ios/** push — includes the original direct-sheet player.
+
 # Builds the native iPhone app on GitHub's macOS runner and attaches a signed
 # .ipa you can sideload with Sideloadly / AltStore. Your old Mac is not needed.
 on:
