@@ -167,10 +167,12 @@ export async function GET(request) {
         // the whole engine chain to re-register and waste another 15s).
         let upstream = null;
         for (let attempt = 0; attempt < 15; attempt++) {
-          // Hard timeout until HEADERS arrive; clear it so the long-lived
-          // body isn't cut off during playback.
+          // qbEnsureTorrent now waits for REAL head bytes (up to 120s) instead
+          // of serving sparse zeros. An 8s header timeout aborted that wait,
+          // cleared the ledger, and bounced every play through empty rqbit →
+          // qB → VLC reconnect → repeat. Give the verified engine time.
           const ctl = new AbortController();
-          const timer = setTimeout(() => ctl.abort(), 8000);
+          const timer = setTimeout(() => ctl.abort(), 150000);
           try {
             upstream = await fetch(verified.streamUrl, {
               headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
@@ -209,13 +211,19 @@ export async function GET(request) {
           }
           return new Response(trackStream(upstream.body, infoHash), { status: upstream.status === 206 ? 206 : 200, headers });
         }
-        // Ledger URL failed — drop it and fall through to the normal chain.
+        // Ledger URL failed. KEEP the entry — it names the engine the resolver
+        // actually verified; clearing it only sends the next retry through an
+        // empty rqbit and back. Bench rqbit briefly so we go straight to qB.
         try { await upstream?.body?.cancel(); } catch {}
-        console.log(`[stream] verified ledger miss (${upstream.status}) — falling back to engine chain`);
-        clearStream(ledgerKey(infoHash, nameHint));
+        console.log(`[stream] verified ledger miss (${upstream?.status}) — falling back, keeping ledger`);
+        if (/qb|riptide/i.test(String(verified.engine))) {
+          rqFail().set(infoHash, { at: Date.now(), count: 2, err: "verified qB ledger" });
+        }
       } catch (e) {
-        console.log(`[stream] verified ledger error (${String(e).slice(0, 60)}) — falling back`);
-        clearStream(ledgerKey(infoHash, nameHint));
+        console.log(`[stream] verified ledger error (${String(e).slice(0, 60)}) — falling back, keeping ledger`);
+        if (/qb|riptide/i.test(String(verified.engine))) {
+          rqFail().set(infoHash, { at: Date.now(), count: 2, err: "verified qB ledger" });
+        }
       }
     }
   }
