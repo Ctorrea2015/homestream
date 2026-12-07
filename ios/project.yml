@@ -7,10 +7,17 @@ settings:
     PRODUCT_NAME: HomeStreamPlayer
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     TARGETED_DEVICE_FAMILY: "1,2"
+packages:
+  KSPlayer:
+    url: https://github.com/kingslay/KSPlayer.git
+    branch: main
 targets:
   HomeStreamPlayer:
     type: application
     platform: iOS
+    dependencies:
+      - package: KSPlayer
+        product: KSPlayerUI
     sources:
       - path: HomeStreamPlayer
     settings:
