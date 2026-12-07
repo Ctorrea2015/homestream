@@ -7,7 +7,6 @@ struct RootView: View {
     @State private var showJarvis = false
     @State private var playerStream: API.Stream?
     @State private var playerLive = false
-    @State private var pendingPlay: PlayerPresenter.Request?
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabView(selection: $tab) {
@@ -34,9 +33,11 @@ struct RootView: View {
             .padding(.bottom, 84)   // above the tab bar
         }
         .sheet(isPresented: $showJarvis, onDismiss: {
-            // The sheet is fully gone — NOW present the player from root.
-            if let req = pendingPlay {
-                pendingPlay = nil
+            // The sheet is fully gone — present the player from root.
+            // presenter is a REFERENCE, so this closure sees the latest pending
+            // even though it was created in an older view render.
+            if let req = presenter.pending {
+                presenter.pending = nil
                 playerLive = req.live
                 playerStream = req.stream
             }
@@ -47,7 +48,7 @@ struct RootView: View {
             guard let req = presenter.request else { return }
             presenter.request = nil
             if showJarvis {
-                pendingPlay = req
+                presenter.pending = req
                 showJarvis = false
             } else {
                 playerLive = req.live

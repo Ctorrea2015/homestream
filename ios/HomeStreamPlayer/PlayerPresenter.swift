@@ -11,6 +11,9 @@ final class PlayerPresenter: ObservableObject {
     }
 
     @Published var request: Request?
+    /// Held here (not in @State) so the sheet's onDismiss closure — which
+    /// captures an older view render — still sees the latest play request.
+    var pending: Request?
 
     func play(_ stream: API.Stream, live: Bool) {
         request = Request(stream: stream, live: live)
