@@ -33,15 +33,15 @@ struct RootView: View {
             .padding(.trailing, 20)
             .padding(.bottom, 84)   // above the tab bar
         }
-        .sheet(isPresented: $showJarvis) {
-            JarvisView()
-        } onDismiss: {
+        .sheet(isPresented: $showJarvis, onDismiss: {
             // The sheet is fully gone — NOW present the player from root.
             if let req = pendingPlay {
                 pendingPlay = nil
                 playerLive = req.live
                 playerStream = req.stream
             }
+        }) {
+            JarvisView()
         }
         .onChange(of: presenter.request?.id) { _ in
             guard let req = presenter.request else { return }
