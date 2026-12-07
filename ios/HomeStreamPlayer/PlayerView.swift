@@ -94,12 +94,83 @@ struct PlayerView: View {
                 )
             } // end if let playURL
 
+
+Button {
+    dismiss()
+} label: {
+    Image(systemName: "xmark.circle.fill")
+        .font(.system(size: 34))
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(Color.black.opacity(0.6), in: Circle())
+}
+.position(x: 35, y: 55)
+.zIndex(10)  
+           if showControls {
+                VStack {
+                    // Top bar — minimal, like the reference: close + PiP left,
+                    // speaker + volume slider right.
+                    HStack(spacing: 16) {
+                        
+                        Button { withAnimation { showControls = false } } label: {
+                            Image(systemName: "rectangle.on.rectangle").font(.title3)
+                        }
+                        Spacer()
+                        Button {
+        
+           if showControls {
+                VStack {
+                    // Top bar — minimal, like the reference: close + PiP left,
+                    // speaker + volume slider right.
+                    HStack(spacing: 16) {
+                        Button { withAnimation { showControls = false } } label: {
+                            Image(systemName: "rectangle.on.rectangle").font(.title3)
+                        }
+                        Spacer()
+                        Button {
+           
             if showControls {
                 VStack {
                     // Top bar — minimal, like the reference: close + PiP left,
                     // speaker + volume slider right.
                     HStack(spacing: 16) {
-                        Button { dismiss() } label: { Image(systemName: "xmark").font(.title3) }
+    
+                        Button { withAnimation { showControls = false } } label: {
+                            Image(systemName: "rectangle.on.rectangle").font(.title3)
+                        }
+                        Spacer()
+                        Button {
+
+               if showControls {
+                VStack {
+                    // Top bar — minimal, like the reference: close + PiP left,
+                    // speaker + volume slider right.
+                    HStack(spacing: 16) {
+    
+              Button { withAnimation { showControls = false } } label: {
+                            Image(systemName: "rectangle.on.rectangle").font(.title3)
+                        }
+                        Spacer()
+                        Button {
+
+            
+           if showControls {
+                VStack {
+                    // Top bar — minimal, like the reference: close + PiP left,
+                    // speaker + volume slider right.
+                    HStack(spacing: 16) {
+    
+                        Button { withAnimation { showControls = false } } label: {
+                            Image(systemName: "rectangle.on.rectangle").font(.title3)
+                        }
+                        Spacer()
+                        Button {
+           if showControls {
+                VStack {
+                    // Top bar — minimal, like the reference: close + PiP left,
+                    // speaker + volume slider right.
+                    HStack(spacing: 16) }
+   
                         Button { withAnimation { showControls = false } } label: {
                             Image(systemName: "rectangle.on.rectangle").font(.title3)
                         }
