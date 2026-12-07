@@ -422,6 +422,12 @@ struct JarvisView: View {
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
             playing = stream
+            // iOS occasionally drops a sheet presented from an async reply.
+            // Retry once shortly after if it didn't take — no button tap needed.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if self.playing == nil { self.playing = stream }
+            }
             steps.append("▶ Playing on this iPhone")
         }
         if autoSpeak && error.isEmpty {
