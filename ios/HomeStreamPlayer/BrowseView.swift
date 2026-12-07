@@ -29,7 +29,7 @@ struct RootView: View {
             .padding(.trailing, 20)
             .padding(.bottom, 84)   // above the tab bar
         }
-        .sheet(isPresented: $showJarvis) {
+        .fullScreenCover(isPresented: $showJarvis) {
             JarvisView()
         }
     }
