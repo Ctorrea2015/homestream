@@ -37,7 +37,9 @@ struct VLCPlayerView: UIViewRepresentable {
         context.coordinator.player = player
         player.media = VLCMedia(url: url)
         player.play()
-        context.coordinator.startPlaybackWatchdog()
+        // No watchdog reopen: on a healthy-but-buffering torrent the 25s
+        // threshold was killing and restarting playback every ~24s. VLC
+        // handles its own buffering; only a real .error triggers a retry.
         return view
     }
 
@@ -202,10 +204,10 @@ struct VLCPlayerView: UIViewRepresentable {
                 // Tailscale hiccup) used to show "Player couldn't start"
                 // immediately even though the stream worked seconds later.
                 // Retry twice before giving up.
-                if retryCount < 2 {
+                if retryCount < 1 {
                     retryCount += 1
                     initialSeekDone = false
-                    let delay = Double(retryCount) * 1.2
+                    let delay = 3.0
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                         guard let self = self, !self.destroyed, let p = self.player else { return }
                         p.media = VLCMedia(url: self.url)
