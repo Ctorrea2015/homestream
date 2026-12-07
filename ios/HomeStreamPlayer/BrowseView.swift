@@ -2,11 +2,8 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var settings: Settings
-    @EnvironmentObject var presenter: PlayerPresenter
     @State private var tab = 0
     @State private var showJarvis = false
-    @State private var playerStream: API.Stream?
-    @State private var playerLive = false
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabView(selection: $tab) {
@@ -32,37 +29,8 @@ struct RootView: View {
             .padding(.trailing, 20)
             .padding(.bottom, 84)   // above the tab bar
         }
-        .sheet(isPresented: $showJarvis, onDismiss: {
-            // The sheet is fully gone — present the player from root.
-            // presenter is a REFERENCE, so this closure sees the latest pending
-            // even though it was created in an older view render.
-            if let req = presenter.pending {
-                presenter.pending = nil
-                playerLive = req.live
-                playerStream = req.stream
-            }
-        }) {
+        .sheet(isPresented: $showJarvis) {
             JarvisView()
-        }
-        .onChange(of: presenter.request?.id) { _ in
-            guard let req = presenter.request else { return }
-            presenter.request = nil
-            if showJarvis {
-                presenter.pending = req
-                showJarvis = false
-            } else {
-                playerLive = req.live
-                playerStream = req.stream
-            }
-        }
-        .fullScreenCover(item: $playerStream) { stream in
-            Group {
-                if playerLive, let u = stream.streamURL {
-                    IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
-                } else {
-                    PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
-                }
-            }
         }
     }
 }

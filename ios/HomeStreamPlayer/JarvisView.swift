@@ -3,7 +3,6 @@ import SwiftUI
 /// Missy HUD — East Texas Neon: plum backdrop, amber glow, a little sass.
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
-    @EnvironmentObject var presenter: PlayerPresenter
     @StateObject private var speech = SpeechCoordinator()
     @State private var command = ""
     @State private var reply = ""
@@ -11,6 +10,7 @@ struct JarvisView: View {
     @State private var error = ""
     @State private var busy = false
     @State private var autoSpeak = true
+    @State private var playing: API.Stream?
     @State private var activeStream: API.Stream?
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
@@ -50,6 +50,14 @@ struct JarvisView: View {
             }
         }
         .navigationTitle("Missy")
+        .sheet(item: $playing) { stream in
+            // Original behavior: the HUD presents the player directly.
+            if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
+                IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
+            } else {
+                PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
+            }
+        }
         .onAppear {
             speech.baseURL = settings.base
             speech.prewarmAck()
@@ -60,7 +68,7 @@ struct JarvisView: View {
             await loadStatus()
             refreshStats()
         }
-        .onChange(of: presenter.request != nil) { active in
+        .onChange(of: playing != nil) { active in
             if active {
                 speech.autoRelisten = false
                 if speech.listening { speech.stopListening() }
@@ -312,7 +320,7 @@ struct JarvisView: View {
                     ProgressView().tint(accent).frame(height: 4)
                 }
 
-                Button { presenter.play(stream, live: stream.url.contains("/api/iptv/")) } label: {
+                Button { playing = stream } label: {
                     Image(systemName: "play.fill").font(.title3)
                         .foregroundStyle(Color(red: 0.12, green: 0.04, blue: 0.06))
                         .frame(width: 44, height: 44)
@@ -412,9 +420,7 @@ struct JarvisView: View {
             let stream = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
-            // Hand to the ROOT view: it closes the Jarvis sheet first, then
-            // presents the player. A cover from inside a sheet gets dropped.
-            presenter.play(stream, live: stream.url.contains("/api/iptv/"))
+            playing = stream
             steps.append("▶ Playing on this iPhone")
         }
         if autoSpeak && error.isEmpty {
