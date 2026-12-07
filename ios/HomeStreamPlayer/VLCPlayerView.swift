@@ -175,7 +175,10 @@ struct VLCPlayerView: UIViewRepresentable {
                         p.play()
                     }
                 } else {
-                    onError("VLC couldn't open this stream")
+                    // Diagnostic text surfaces in the player overlay so we can
+                    // see WHY VLC rejected a stream on a specific device.
+                    let host = self.url.host ?? "?"
+                    onError("VLC error · \(host) · state \(p.state.rawValue) · media \(p.media?.parsedStatus.rawValue ?? -1)")
                 }
             default: break
             }

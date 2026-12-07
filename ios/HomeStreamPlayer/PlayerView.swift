@@ -16,6 +16,7 @@ struct PlayerView: View {
     @State private var showAirPlayInfo = false
     @State private var playingOK = false
     @State private var playerFailed = false
+    @State private var errorMessage = ""
     // VLC stays primary — it has played these torrent streams reliably.
     // Native HLS/AVPlayer is the fallback if VLC fails after retrying, and
     // the Safari button remains a last resort.
@@ -59,7 +60,8 @@ struct PlayerView: View {
                           onDuration: { d in duration = d },
                           onFinished: { saved.removeObject(forKey: resumeKey); dismiss() },
                           onPlaying: { playingOK = true; playerFailed = false },
-                          onError: { _ in
+                          onError: { message in
+                            errorMessage = message
                             playerFailed = true
                             if convertedURL != nil { useHLS = true }
                           },
@@ -170,10 +172,18 @@ struct PlayerView: View {
                     .padding(.horizontal, 20).padding(.bottom, 12)
                 }
             }
+            if useHLS && !errorMessage.isEmpty {
+                Text(errorMessage)
+                    .font(.caption2).foregroundStyle(.white.opacity(0.85))
+                    .padding(6).background(Color.black.opacity(0.65), in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .padding(.top, 8)
+            }
             if !useHLS && (!playingOK || playerFailed) {
                 VStack(spacing: 14) {
                     ProgressView().scaleEffect(1.5)
-                    Text(playerFailed ? "Player couldn't start" : "Connecting to stream…")
+                    Text(playerFailed ? errorMessage : "Connecting to stream…")
+                        .font(.caption2)
                         .foregroundStyle(.white)
                     if playerFailed || tick.timeIntervalSince(startTime) > 18 {
                         Button {
