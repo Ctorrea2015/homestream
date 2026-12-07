@@ -15,6 +15,7 @@ struct JarvisView: View {
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
     @State private var stats: API.SystemStats?
+    @State private var statsTask: Task<Void, Never>?
     @State private var status: [String: Bool] = [:]
     @State private var phase = false
 
@@ -78,6 +79,7 @@ struct JarvisView: View {
             }
         }
         .onDisappear {
+            statsTask?.cancel()
             speech.autoRelisten = false
             speech.stopSpeaking()
         }
@@ -390,10 +392,12 @@ struct JarvisView: View {
     }
 
     func refreshStats() {
-        Task {
-            stats = await API(base: settings.base).systemStats()
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            refreshStats()
+        statsTask?.cancel()
+        statsTask = Task {
+            while !Task.isCancelled {
+                stats = await API(base: settings.base).systemStats()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
         }
     }
 
@@ -420,7 +424,12 @@ struct JarvisView: View {
             playing = stream
             steps.append("▶ Playing on this iPhone")
         }
-        if autoSpeak && error.isEmpty { speech.speak(reply) }
+        if autoSpeak && error.isEmpty {
+            speech.speak(reply)
+            // A movie just opened on this phone — never reopen the mic behind
+            // the player and transcribe the film's audio as commands.
+            if playing != nil { speech.autoRelisten = false }
+        }
     }
 }
 

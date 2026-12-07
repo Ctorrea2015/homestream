@@ -20,11 +20,11 @@ const MIN_FREE_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
  * body — that is the black screen. A 1-byte Range probe with a hard timeout
  * catches it and lets the chain fall through to qB.
  */
-async function hasFirstBytes(url, ms = 6000) {
+async function hasFirstBytes(url, ms = 6000, range = "bytes=0-0") {
   let reader = null;
   try {
     const r = await fetch(url, {
-      headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", Range: "bytes=0-0" },
+      headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", Range: range },
       signal: AbortSignal.timeout(ms),
     });
     if (!r.ok && r.status !== 206) return false;
@@ -167,13 +167,32 @@ export async function GET(request) {
         // the whole engine chain to re-register and waste another 15s).
         let upstream = null;
         for (let attempt = 0; attempt < 15; attempt++) {
-          upstream = await fetch(verified.streamUrl, {
-            headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
-            redirect: "follow",
-          });
+          // Hard timeout until HEADERS arrive; clear it so the long-lived
+          // body isn't cut off during playback.
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), 8000);
+          try {
+            upstream = await fetch(verified.streamUrl, {
+              headers: { "User-Agent": "HomeStream/1.0 VLC/3.0", ...(rangeHeader ? { Range: rangeHeader } : {}) },
+              redirect: "follow",
+              signal: ctl.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
           if (upstream.ok || upstream.status === 206 || upstream.status !== 404) break;
+          try { await upstream.body?.cancel(); } catch {}
           if (attempt === 0) console.log(`[stream] verified ledger: stream 404, waiting for file…`);
           await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        // A stale Range (player reconnected after a seek/engine switch) is
+        // benign — forward the 416 instead of destroying a valid ledger entry.
+        if (upstream?.status === 416) {
+          const h416 = new Headers();
+          const cr = upstream.headers.get("Content-Range");
+          if (cr) h416.set("Content-Range", cr);
+          h416.set("Accept-Ranges", "bytes");
+          return new Response(null, { status: 416, headers: h416 });
         }
         if (upstream.ok || upstream.status === 206) {
           console.log(`[stream] verified ledger hit: ${verified.engine} serving ${infoHash.slice(0, 10)} directly`);
@@ -191,6 +210,7 @@ export async function GET(request) {
           return new Response(trackStream(upstream.body, infoHash), { status: upstream.status === 206 ? 206 : 200, headers });
         }
         // Ledger URL failed — drop it and fall through to the normal chain.
+        try { await upstream?.body?.cancel(); } catch {}
         console.log(`[stream] verified ledger miss (${upstream.status}) — falling back to engine chain`);
         clearStream(ledgerKey(infoHash, nameHint));
       } catch (e) {
@@ -260,7 +280,7 @@ export async function GET(request) {
         }
         // Head-of-stream proof: a wedge that returns 200 with no body would
         // otherwise sit on a black screen forever. Fail over to qB instead.
-        if (!(await hasFirstBytes(r.streamUrl))) {
+        if (!(await hasFirstBytes(r.streamUrl, 6000, rangeHeader || "bytes=0-0"))) {
           console.error(`[stream] ${eng.name}: stream produced no bytes — failing over to qB`);
           throw new Error(`${eng.name}: stream produced no bytes`);
         }
@@ -276,7 +296,10 @@ export async function GET(request) {
           h416.set("Accept-Ranges", "bytes");
           return new Response(null, { status: 416, headers: h416 });
         }
-        if (!upstream.ok && upstream.status !== 206) throw new Error(`${eng.name} stream endpoint returned HTTP ${upstream.status}`);
+        if (!upstream.ok && upstream.status !== 206) {
+          try { await upstream.body?.cancel(); } catch {}
+          throw new Error(`${eng.name} stream endpoint returned HTTP ${upstream.status}`);
+        }
         const ext = path.extname(r.name).toLowerCase();
         const headers = {
           "Content-Type": MIME[ext] || "application/octet-stream",

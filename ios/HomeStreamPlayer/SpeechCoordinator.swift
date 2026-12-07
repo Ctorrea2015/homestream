@@ -25,6 +25,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     private var ttsTask: Task<Void, Never>?
     private var ackPlayer: AVAudioPlayer?
     private var ackTask: Task<Void, Never>?
+    private var ackPending = false
     private var pendingReply: String?
     private let ackText = "Yeah, yeah, I'm on it."
     /// Pi base URL — used to fetch Jarvis's Eleven Labs voice.
@@ -163,9 +164,10 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         ackTask?.cancel()
         ackPlayer?.stop(); ackPlayer = nil
         pendingReply = nil
+        ackPending = true   // set BEFORE the async fetch — a fast reply can queue
         ackTask = Task { @MainActor in
             guard let data = await Self.customVoiceAudio(base: base, text: self.ackText),
-                  !Task.isCancelled else { return }
+                  !Task.isCancelled, self.ackPending else { return }
             do {
                 let p = try AVAudioPlayer(data: data)
                 p.delegate = self
@@ -182,7 +184,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     /// cut off at "Yeah, yeah".
     func speak(_ text: String) {
         guard !text.isEmpty else { return }
-        if let ack = ackPlayer, ack.isPlaying {
+        if ackPending || ackPlayer?.isPlaying == true {
             pendingReply = text
             speaking = true
             return
@@ -197,6 +199,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
         synthesizer.stopSpeaking(at: .immediate)
+        ackPending = false   // a late ack must not play over the real reply
         audioPlayer?.stop()
         audioPlayer = nil
         autoRelisten = true
@@ -256,6 +259,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     func stopSpeaking() {
         autoRelisten = false
         pendingReply = nil
+        ackPending = false
         ackTask?.cancel(); ackPlayer?.stop(); ackPlayer = nil
         ttsTask?.cancel(); ttsTask = nil
         audioPlayer?.stop(); audioPlayer = nil
@@ -270,6 +274,7 @@ extension SpeechCoordinator: AVAudioPlayerDelegate {
             if player === self.ackPlayer {
                 // Full acknowledgement finished — now say the queued reply.
                 self.ackPlayer = nil
+                self.ackPending = false
                 if let pending = self.pendingReply {
                     self.pendingReply = nil
                     self.speakNow(pending)

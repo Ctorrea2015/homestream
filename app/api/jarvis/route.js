@@ -166,7 +166,7 @@ export async function GET() {
     name: ASSISTANT_NAME,
     configured: !!cfg.apiKey,
     model: cfg.model,
-    tools: ["play_movie", "projector_power", "firetv_play"],
+    tools: JARVIS_TOOLS[0].functionDeclarations.map((f) => f.name),
     ollama: { enabled: cfg.ollama.enabled, model: cfg.ollama.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,

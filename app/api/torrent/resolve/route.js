@@ -173,9 +173,11 @@ async function resolve(request, body) {
   // torrent, so prewarm + play + retries stacked competing torrents ("others
   // pop up"). The pin makes the engine grab only the one picked source.
   const pinnedHash = noWarm ? null : warmHash(`${p.type}|${p.torrentId}`);
-  const pinned = pinnedHash
-    ? getEpisode(pinnedHash, `S${p.season || 0}E${p.episode || 0}`) || getStream(pinnedHash)
-    : null;
+  // Movies have no S/E tag — passing "S0E0" made the key `hash|s0e0`, which
+  // never matched the recorded `hash|` entry. Series use the real S/E hint.
+  const pinnedHint = Number(p.season) > 0
+    ? `S${Number(p.season)}E${Number(p.episode || 0)}` : "";
+  const pinned = pinnedHash ? getEpisode(pinnedHash, pinnedHint) : null;
   if (pinned?.streamUrl) {
     console.log(`[resolve] pinned source: ${pinnedHash.slice(0, 10)} (${pinned.engine}) — no new registration`);
     const pinAbs = new URL(`/api/torrent/stream?infoHash=${pinnedHash}`, base);
@@ -278,13 +280,6 @@ async function resolve(request, body) {
       if (deadSwarm) continue;                    // try the next ranked source
       if (!loaded) throw new Error("no engine could load this source");
 
-      // Fire the warm read FIRST — it triggers the engine to start pulling the
-      // head pieces, so the byte-flow check below has something to detect.
-      fetch(abs, {
-        headers: { Range: "bytes=0-1048575", "User-Agent": "HomeStream/1.0 VLC/3.0" },
-        signal: AbortSignal.timeout(30000),
-      }).then((r) => r.arrayBuffer()).then(() => touchStream(infoHash)).catch(() => {});
-
       // Peer-first verification — skip dead swarms INSTANTLY. Give peers ~3s
       // to connect (they don't appear the instant a torrent is added), then:
       //   • 0 connected peers → dead source, skip to next (no 15s byte-wait)
@@ -311,7 +306,9 @@ async function resolve(request, body) {
                   signal: AbortSignal.timeout(5000),
                 })).json().catch(() => null);
                 const total = Number(st?.total_bytes || st?.snapshot?.total_bytes || 0);
-                const got = Number(st?.progress_bytes || st?.snapshot?.downloaded_and_checked_bytes || st?.snapshot?.fetched_bytes || 0);
+                // Verified bytes first: fetched_bytes can be ~100KB of metadata
+                // on a dead swarm and falsely look "complete".
+                const got = Number(st?.progress_bytes ?? st?.snapshot?.downloaded_and_checked_bytes ?? st?.snapshot?.fetched_bytes ?? 0);
                 if (total > 0 && got >= total * 0.98) { complete = true; break; }
                 if (!total && st?.finished === true) { complete = true; break; }
               }
@@ -367,6 +364,14 @@ async function resolve(request, body) {
           name: loaded.name, size: loaded.size,
         });
       }
+
+      // Warm the head pieces AFTER the ledger is in place. Doing this before
+      // recordEpisode made the self-fetch miss the verified shortcut and
+      // register the same hash on rqbit too (competing downloads).
+      fetch(abs, {
+        headers: { Range: "bytes=0-1048575", "User-Agent": "HomeStream/1.0 VLC/3.0" },
+        signal: AbortSignal.timeout(30000),
+      }).then((r) => r.arrayBuffer()).then(() => touchStream(infoHash)).catch(() => {});
 
       return NextResponse.json({
         ok: true,

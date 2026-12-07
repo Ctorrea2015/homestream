@@ -216,9 +216,17 @@ struct PlayerView: View {
             if now.timeIntervalSince(startTime) > 12 {
                 playerID += 1
                 startTime = now
+                // Flags belong to the old VLC instance — reset them so the
+                // recreated view can report its own progress/failure.
+                playingOK = false
+                playerFailed = false
+                errorMessage = ""
             }
         }
-        .onDisappear { cancellables.forEach { $0.cancel() } }
+        .onDisappear {
+            cancellables.forEach { $0.cancel() }
+            cancellables.removeAll()
+        }
         // Auto-hide the controls/menu 4s after they appear, so full screen
         // stays clean. Tapping the video brings them back (and restarts this).
         .task(id: showControls) {
