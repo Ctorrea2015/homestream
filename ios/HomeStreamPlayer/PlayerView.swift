@@ -20,7 +20,6 @@ struct PlayerView: View {
     // Native HLS/AVPlayer is the fallback if VLC fails after retrying, and
     // the Safari button remains a last resort.
     @State private var useHLS = false
-    @State private var useKS = true
     @State private var startTime = Date()
     @State private var tick = Date()
     @State private var cancellables: Set<AnyCancellable> = []
@@ -45,10 +44,7 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if useKS, let playURL = stream.streamURL {
-                KSVideoView(url: playURL)
-                    .ignoresSafeArea()
-            } else if useHLS, let u = convertedURL {
+            if useHLS, let u = convertedURL {
                 // VLC failed — switch to the server's HLS transcode with
                 // Apple's native player (same engine the Safari fallback uses).
                 NativeHLSPlayer(url: u)
@@ -174,7 +170,7 @@ struct PlayerView: View {
                     .padding(.horizontal, 20).padding(.bottom, 12)
                 }
             }
-            if !useKS && !useHLS && (!playingOK || playerFailed) {
+            if !useHLS && (!playingOK || playerFailed) {
                 VStack(spacing: 14) {
                     ProgressView().scaleEffect(1.5)
                     Text(playerFailed ? "Player couldn't start" : "Connecting to stream…")
