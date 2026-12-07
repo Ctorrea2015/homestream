@@ -406,6 +406,14 @@ struct JarvisView: View {
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
         if let url = result.streamURL, let u = URL(string: url) {
+            // Open the stream once ourselves before showing the player. The
+            // first VLC open often sat on "Connecting to stream…" while the
+            // Pi's ledger/torrent was still warming; the second try worked.
+            // A 1-byte Range fetch does that work up front.
+            var warm = URLRequest(url: u)
+            warm.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+            warm.timeoutInterval = 20
+            _ = try? await URLSession.shared.data(for: warm)
             let stream = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
