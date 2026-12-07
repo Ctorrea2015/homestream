@@ -16,6 +16,11 @@ struct PlayerView: View {
     @State private var showAirPlayInfo = false
     @State private var playingOK = false
     @State private var playerFailed = false
+    // Use Apple's native player with the server's HLS transcode by default —
+    // VLCKit intermittently fails to open MKV/HEVC streams on iPhone (black
+    // screen / "Player couldn't start"). Native HLS also gives real AirPlay.
+    // VLC remains the fallback if the transcode URL can't be built.
+    @State private var useHLS = true
     @State private var startTime = Date()
     @State private var tick = Date()
     @State private var cancellables: Set<AnyCancellable> = []
@@ -40,7 +45,12 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let playURL = stream.streamURL {
+            if useHLS, let u = convertedURL {
+                // VLC failed — switch to the server's HLS transcode with
+                // Apple's native player (same engine the Safari fallback uses).
+                NativeHLSPlayer(url: u)
+                    .ignoresSafeArea()
+            } else if let playURL = stream.streamURL {
                 VLCPlayerView(url: playURL,
                               startPosition: saved.float(forKey: resumeKey),
                               seekTo: $seekTo,
@@ -50,7 +60,10 @@ struct PlayerView: View {
                           onDuration: { d in duration = d },
                           onFinished: { saved.removeObject(forKey: resumeKey); dismiss() },
                           onPlaying: { playingOK = true; playerFailed = false },
-                          onError: { _ in playerFailed = true },
+                          onError: { _ in
+                            playerFailed = true
+                            if convertedURL != nil { useHLS = true }
+                          },
                           onAudioTracks: { tracks, current in
                               audioTracks = tracks
                               if selectedAudioTrack < 0 {
@@ -158,7 +171,7 @@ struct PlayerView: View {
                     .padding(.horizontal, 20).padding(.bottom, 12)
                 }
             }
-            if !playingOK || playerFailed {
+            if !useHLS && (!playingOK || playerFailed) {
                 VStack(spacing: 14) {
                     ProgressView().scaleEffect(1.5)
                     Text(playerFailed ? "Player couldn't start" : "Connecting to stream…")
