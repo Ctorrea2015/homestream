@@ -332,22 +332,31 @@ const qbb = {
     const wanted = path.basename(f.name).toLowerCase();
     const info = await qbFind(t.info_hash).catch(() => null);
     const content = info?.content_path || "";
-    const candidates = [direct];
+    // Prefer the path qB actually reports as content — the first candidate
+    // used to be a stale full-size SPARSE file that returned 206 + all zeros
+    // (valid HTTP, black screen). Only return a file with real head bytes.
+    const candidates = [];
     if (content) candidates.push(content, path.join(content, f.name), path.join(content, path.basename(f.name)));
+    candidates.push(direct);
     if (base) {
       const found = await walk(base, 0);
       if (found) candidates.push(found);
     }
-    // qB can have metadata + stats bytes before the file actually appears on
-    // disk (sparse creation/first write). Poll up to ~10s instead of 404ing —
-    // that 404 used to waste 15s of retries in the stream route.
     for (let i = 0; i < 20; i++) {
       for (const c of candidates) {
-        try { if ((await fs.stat(c)).isFile()) return c; } catch {}
+        try {
+          const st = await fs.stat(c);
+          if (!st.isFile() || st.size === 0) continue;
+          const fh = await fs.open(c, "r");
+          const buf = Buffer.alloc(4096);
+          const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+          await fh.close();
+          if (bytesRead > 0 && buf.subarray(0, bytesRead).some((b) => b !== 0)) return c;
+        } catch {}
       }
       await new Promise((r) => setTimeout(r, 500));
     }
-    return direct;
+    return candidates[0] || direct;
 
     async function walk(dir, depth) {
       if (depth > 3) return null;
