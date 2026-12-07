@@ -416,7 +416,10 @@ struct JarvisView: View {
             // A 1-byte Range fetch does that work up front.
             var warm = URLRequest(url: u)
             warm.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-            warm.timeoutInterval = 20
+            // The Pi now refuses to serve sparse (all-zero) files and waits
+            // for real head bytes. Give it long enough so VLC succeeds on the
+            // FIRST open instead of burning its 2 automatic retries.
+            warm.timeoutInterval = 45
             _ = try? await URLSession.shared.data(for: warm)
             let stream = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
