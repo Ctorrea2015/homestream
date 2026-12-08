@@ -82,17 +82,29 @@ export async function POST(request) {
       for (let turn = 0; turn < 6; turn++) {
         let res = null;
         for (const model of models) {
+          const started = Date.now();
+          let timer = null;
           try {
-            res = await ai.models.generateContent({ model, contents, config: { tools: JARVIS_TOOLS, systemInstruction: SYSTEM_PROMPT } });
+            // Hard cap per model. Gemini occasionally hangs for 30-50s
+            // instead of failing fast — that was the "timeout" symptom.
+            res = await Promise.race([
+              ai.models.generateContent({ model, contents, config: { tools: JARVIS_TOOLS, systemInstruction: SYSTEM_PROMPT } }),
+              new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("model response timeout")), 8000); }),
+            ]);
+            if (Date.now() - started > 8000) {
+              g.__hsBadModels.set(model, Date.now()); // slow success — bench for next time
+              console.log(`[jarvis] ${model} took ${Date.now() - started}ms — benched for 10 min`);
+            }
             break;
           } catch (e) {
             genError = String(e?.message || e);
-            if (/503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|QUOTA|quota|high demand|overload|rate limit/i.test(genError)) {
-              g.__hsBadModels.set(model, Date.now());
-              console.log(`[jarvis] ${model} unavailable/quota — benched for 10 min, trying next`);
-              continue;
-            }
-            throw e;
+            // Bench ANY failure (not just quota) — a dead model must never
+            // cost 30+ seconds on every command.
+            g.__hsBadModels.set(model, Date.now());
+            console.log(`[jarvis] ${model} failed (${genError.slice(0, 60)}) — benched 10 min, trying next`);
+            continue;
+          } finally {
+            if (timer) clearTimeout(timer);
           }
         }
         if (!res) { geminiFailedQuota = true; break; }  // fall through to Ollama
