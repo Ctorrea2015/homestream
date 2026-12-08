@@ -66,6 +66,9 @@ struct VLCPlayerView: UIViewRepresentable {
         var retryCount = 0
         var bufferingChecks = 0
         var destroyed = false
+        var lastMediaTime: Int32 = -1
+        var lastTimeAdvance = Date()
+        var stallNudges = 0
         var player: VLCMediaPlayer?
         var onAudioTracks: (([(index: Int, name: String)], Int) -> Void)?
         var selectedAudioTrack: Binding<Int>
@@ -185,7 +188,17 @@ struct VLCPlayerView: UIViewRepresentable {
             reportAudioTracksIfNeeded() // tracks become available after playback starts
             let dur = TimeInterval(p.media?.length.intValue ?? 0) / 1000.0
             if dur > 0 { onDuration(dur) }
-            onProgress(p.position, TimeInterval(p.time.intValue) / 1000.0) // VLC time is ms; UI expects seconds
+            let t = p.time.intValue
+            onProgress(p.position, TimeInterval(t) / 1000.0) // VLC time is ms; UI expects seconds
+            // VLC can stall on a healthy HLS byte stream (Pi log clean, player
+            // stays open but picture freezes). A tiny seek nudges the decoder
+            // forward without reloading the media — no visible jump.
+            if t > lastMediaTime { lastMediaTime = t; lastTimeAdvance = Date(); stallNudges = 0; return }
+            guard p.state == .playing, stallNudges < 3,
+                  Date().timeIntervalSince(lastTimeAdvance) > 5 else { return }
+            stallNudges += 1
+            lastTimeAdvance = Date()
+            p.time = VLCTime(int: max(0, t - 200))   // 0.2s back, then plays forward
         }
         func mediaPlayerStateChanged(_ aNotification: Notification) {
             guard let p = player else { return }
@@ -193,6 +206,7 @@ struct VLCPlayerView: UIViewRepresentable {
             case .playing:
                 onPlaying()
                 bufferingChecks = 0
+                lastTimeAdvance = Date()
                 // VLC ignores position set before playback — apply resume now.
                 if !initialSeekDone {
                     initialSeekDone = true
