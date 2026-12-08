@@ -4,6 +4,7 @@ import SwiftUI
 /// Player opens directly from a .sheet(item:) on this HUD (original behavior).
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var speech = SpeechCoordinator()
     @State private var command = ""
     @State private var reply = ""
@@ -49,6 +50,17 @@ struct JarvisView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 26)
             }
+
+            // Always-visible close button — the HUD covers the whole screen.
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(10)
+                    .background(Color.black.opacity(0.55), in: Circle())
+            }
+            .position(x: 36, y: 56)
+            .zIndex(10)
         }
         .navigationTitle("Missy")
         .fullScreenCover(item: $playing) { stream in

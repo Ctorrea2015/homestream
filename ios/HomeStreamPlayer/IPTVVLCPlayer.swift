@@ -154,6 +154,9 @@ struct IPTVVLCPlayerView: View {
                 IPTVVLCPlayer(url: url, isPaused: $isPaused, seekBy: $seekBy).ignoresSafeArea()
                 VStack {
                     HStack {
+                        Button { dismiss() } label: {
+                            Image(systemName: "xmark").font(.title3)
+                        }
                         Button { withAnimation { fullscreen = false } } label: {
                             Image(systemName: "arrow.down.right.and.arrow.up.left").font(.title3)
                         }
