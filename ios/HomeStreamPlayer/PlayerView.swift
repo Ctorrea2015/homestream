@@ -228,19 +228,11 @@ struct PlayerView: View {
             }
         }
         .onChange(of: playingOK) { ok in if ok { startTime = Date() } }
-        .onChange(of: tick) { now in
-            // Backing out and reopening always worked on a stalled first
-            // open. Recreate the player view the same way, automatically.
-            guard !useHLS, !playingOK, !playerFailed, playerID < 2 else { return }
-            if now.timeIntervalSince(startTime) > 12 {
-                playerID += 1
-                startTime = now
-                // Flags belong to the old VLC instance — reset them so the
-                // recreated view can report its own progress/failure.
-                playingOK = false
-                playerFailed = false
-                errorMessage = ""
-            }
+        .onChange(of: tick) { _ in
+            // No automatic player recreation. A timer-driven reopen killed a
+            // healthy, fully-downloaded movie mid-play (Barbie): re-instantiating
+            // VLC on a live byte stream causes exactly the stop you can see.
+            // VLC handles its own buffering; only the user can reopen now.
         }
         .onDisappear {
             cancellables.forEach { $0.cancel() }

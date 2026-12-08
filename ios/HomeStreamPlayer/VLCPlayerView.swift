@@ -200,25 +200,12 @@ struct VLCPlayerView: UIViewRepresentable {
                 }
             case .ended: onFinished()
             case .error:
-                // A transient open failure (still buffering on the Pi, brief
-                // Tailscale hiccup) used to show "Player couldn't start"
-                // immediately even though the stream worked seconds later.
-                // Retry twice before giving up.
-                if retryCount < 1 {
-                    retryCount += 1
-                    initialSeekDone = false
-                    let delay = 3.0
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                        guard let self = self, !self.destroyed, let p = self.player else { return }
-                        p.media = VLCMedia(url: self.url)
-                        p.play()
-                    }
-                } else {
-                    // Diagnostic text surfaces in the player overlay so we can
-                    // see WHY VLC rejected a stream on a specific device.
-                    let host = self.url.host ?? "?"
-                    onError("VLC error · \(host) · state \(p.state.rawValue) · media \(p.media?.parsedStatus.rawValue ?? 0)")
-                }
+                // No auto-reopen: re-instantiating VLC on a healthy stream
+                // (e.g. a finished torrent over Tailscale with a brief hiccup)
+                // caused mid-movie stops. Just surface a diagnostic; the user
+                // can reopen manually if the stream really died.
+                let host = self.url.host ?? "?"
+                onError("VLC error · \(host) · state \(p.state.rawValue) · media \(p.media?.parsedStatus.rawValue ?? 0)")
             default: break
             }
         }
