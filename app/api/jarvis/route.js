@@ -159,17 +159,32 @@ export async function POST(request) {
           return NextResponse.json({ ok: true, reply: out.text, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
         if (!out.calls.length) break;
+        const turnedCalls = [];
         // Pass the assistant message (with tool_calls) back verbatim, then results.
         messages.push(out.rawMessage);
         for (const c of out.calls) {
           const result = await runTool(c.name, c.args || {}, cfg);
           toolCalls.push({ name: c.name, args: c.args || {}, result });
           steps.push({ name: c.name, ok: !!result.ok, detail: result.error || result.output || "" });
+          turnedCalls.push({ name: c.name, result });
           messages.push({
             role: "tool",
             name: c.name,
             content: JSON.stringify({ ok: !!result.ok, ...result }).slice(0, 4000),
           });
+        }
+        // Small local models sometimes narrate "I can't play movies" even after
+        // play_movie succeeded. When a tool actually worked, speak a short
+        // confirmation built from the tool result instead of trusting the text.
+        const hit = turnedCalls.find((c) => c.result?.ok &&
+          ["play_movie", "play_channel", "firetv_play"].includes(c.name));
+        if (hit) {
+          const title = hit.result.name || hit.result.title || "";
+          const reply = hit.name === "firetv_play"
+            ? `Playing${title ? ` ${title}` : ""} on the Fire TV.`
+            : `Playing${title ? ` ${title}` : ""}.`;
+          await ensureFireTV(command, toolCalls, steps, cfg);
+          return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
       }
       await ensureFireTV(command, toolCalls, steps, cfg);
