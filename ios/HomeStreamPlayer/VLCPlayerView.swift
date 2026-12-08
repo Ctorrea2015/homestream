@@ -37,9 +37,10 @@ struct VLCPlayerView: UIViewRepresentable {
         context.coordinator.player = player
         player.media = VLCMedia(url: url)
         player.play()
-        // No watchdog reopen: on a healthy-but-buffering torrent the 25s
-        // threshold was killing and restarting playback every ~24s. VLC
-        // handles its own buffering; only a real .error triggers a retry.
+        // The watchdog was defined but never started — a stream stuck in
+        // "Connecting to stream…" never retried. It tolerates normal
+        // buffering (two checks) before reopening the media.
+        context.coordinator.startPlaybackWatchdog()
         return view
     }
 
