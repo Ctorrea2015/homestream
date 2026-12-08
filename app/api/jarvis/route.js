@@ -59,7 +59,9 @@ export async function POST(request) {
   const steps = [];
 
   // Shared state below is used by both providers.
-  if (cfg.apiKey) {
+  // ollama.only in .data/jarvis.json skips Gemini entirely — fully local,
+  // no quota, no network latency, no model hangs.
+  if (cfg.apiKey && !cfg.ollama.only) {
     try {
       const { GoogleGenAI } = await import("@google/genai");
       const ai = new GoogleGenAI({ apiKey: cfg.apiKey });
