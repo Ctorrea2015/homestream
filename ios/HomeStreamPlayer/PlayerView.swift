@@ -172,16 +172,6 @@ struct PlayerView: View {
                     .padding(.horizontal, 20).padding(.bottom, 12)
                 }
             }
-            // Always-visible close button — works even when controls auto-hide.
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .background(Color.black.opacity(0.55), in: Circle())
-            }
-            .position(x: 36, y: 56)
-            .zIndex(10)
             if useHLS && !errorMessage.isEmpty {
                 Text(errorMessage)
                     .font(.caption2).foregroundStyle(.white.opacity(0.85))
