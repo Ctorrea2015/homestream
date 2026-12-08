@@ -17,10 +17,11 @@ struct PlayerView: View {
     @State private var playingOK = false
     @State private var playerFailed = false
     @State private var errorMessage = ""
-    // VLC stays primary — it has played these torrent streams reliably.
-    // Native HLS/AVPlayer is the fallback if VLC fails after retrying, and
-    // the Safari button remains a last resort.
-    @State private var useHLS = false
+    // Native AVPlayer via the Pi's HLS transcode is primary: VLCKit intermittently
+    // sits on "Connecting to stream…" on the iPhone. The HLS is warmed before
+    // presentation so Apple's player never sees ffmpeg's cold-start timeout.
+    @State private var useHLS = true
+    @State private var hlsReady = false
     @State private var startTime = Date()
     @State private var tick = Date()
     @State private var cancellables: Set<AnyCancellable> = []
@@ -45,9 +46,12 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if useHLS, let u = convertedURL {
-                // VLC failed — switch to the server's HLS transcode with
-                // Apple's native player (same engine the Safari fallback uses).
+            if useHLS && !hlsReady {
+                VStack(spacing: 10) {
+                    ProgressView().scaleEffect(1.3)
+                    Text("Preparing stream…").font(.caption).foregroundStyle(.white.opacity(0.8))
+                }
+            } else if useHLS, let u = convertedURL {
                 NativeHLSPlayer(url: u)
                     .ignoresSafeArea()
             } else if let playURL = stream.streamURL {
@@ -63,7 +67,7 @@ struct PlayerView: View {
                           onError: { message in
                             errorMessage = message
                             playerFailed = true
-                            if convertedURL != nil { useHLS = true }
+                            if convertedURL != nil { useHLS = true; hlsReady = true }
                           },
                           onAudioTracks: { tracks, current in
                               audioTracks = tracks
@@ -207,12 +211,27 @@ struct PlayerView: View {
             startTime = Date()
             Timer.publish(every: 1, on: .main, in: .common).autoconnect()
                 .sink { tick = $0 }.store(in: &cancellables)
+            // Warm ffmpeg's HLS session BEFORE AVPlayer opens it. First cold
+            // start can take ~30s; without this AVPlayer sees a 504 and shows
+            // the unavailable icon. Fall back to VLC if warming fails.
+            if useHLS, let u = convertedURL {
+                Task { @MainActor in
+                    var req = URLRequest(url: u)
+                    req.timeoutInterval = 50
+                    guard let (_, res) = try? await URLSession.shared.data(for: req),
+                          (res as? HTTPURLResponse)?.statusCode == 200 else {
+                        useHLS = false
+                        return
+                    }
+                    hlsReady = true
+                }
+            }
         }
         .onChange(of: playingOK) { ok in if ok { startTime = Date() } }
         .onChange(of: tick) { now in
             // Backing out and reopening always worked on a stalled first
             // open. Recreate the player view the same way, automatically.
-            guard !playingOK, !playerFailed, playerID < 2 else { return }
+            guard !useHLS, !playingOK, !playerFailed, playerID < 2 else { return }
             if now.timeIntervalSince(startTime) > 12 {
                 playerID += 1
                 startTime = now
