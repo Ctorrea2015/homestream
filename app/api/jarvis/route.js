@@ -64,8 +64,18 @@ export async function POST(request) {
       const { GoogleGenAI } = await import("@google/genai");
       const ai = new GoogleGenAI({ apiKey: cfg.apiKey });
       const contents = [{ role: "user", parts: [{ text: command }] }];
+      // Skip models that just failed with quota/unavailability for a while —
+      // otherwise every command wastes time retrying an exhausted model
+      // before reaching the fast flash-lite fallback (the "timeout" symptom).
+      const g = globalThis;
+      if (!g.__hsBadModels) g.__hsBadModels = new Map();
+      const BAD_MODEL_TTL = 10 * 60 * 1000;
+      const modelUsable = (m) => {
+        const at = g.__hsBadModels.get(m);
+        return !at || Date.now() - at > BAD_MODEL_TTL;
+      };
       const models = [cfg.model, "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
-        .filter((m, i, a) => m && a.indexOf(m) === i);
+        .filter((m, i, a) => m && a.indexOf(m) === i && modelUsable(m));
       let geminiFailedQuota = false;
       let genError = "";
 
@@ -78,7 +88,8 @@ export async function POST(request) {
           } catch (e) {
             genError = String(e?.message || e);
             if (/503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|QUOTA|quota|high demand|overload|rate limit/i.test(genError)) {
-              console.log(`[jarvis] ${model} unavailable/quota — trying next`);
+              g.__hsBadModels.set(model, Date.now());
+              console.log(`[jarvis] ${model} unavailable/quota — benched for 10 min, trying next`);
               continue;
             }
             throw e;
