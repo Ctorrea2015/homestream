@@ -62,7 +62,11 @@ struct PlayerView: View {
                               volume: $volume,
                           onProgress: { pos, t in position = pos; time = t },
                           onDuration: { d in duration = d },
-                          onFinished: { saved.removeObject(forKey: resumeKey); dismiss() },
+                          // HLS gaps fire VLC's .ended mid-movie. Dismissing here
+                          // made the player "just stop" on a healthy stream.
+                          // Clear the resume point, but keep the player open —
+                          // the user closes it with the X button.
+                          onFinished: { saved.removeObject(forKey: resumeKey) },
                           onPlaying: { playingOK = true; playerFailed = false },
                           onError: { message in
                             errorMessage = message
