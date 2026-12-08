@@ -17,10 +17,11 @@ struct PlayerView: View {
     @State private var playingOK = false
     @State private var playerFailed = false
     @State private var errorMessage = ""
-    // Native AVPlayer via the Pi's HLS transcode is primary: VLCKit intermittently
-    // sits on "Connecting to stream…" on the iPhone. The HLS is warmed before
-    // presentation so Apple's player never sees ffmpeg's cold-start timeout.
-    @State private var useHLS = true
+    // VLC is primary for MOVIES: the Pi's HLS playlist has no EXT-X-ENDLIST,
+    // so AVPlayer treats a movie as LIVE and simply STOPS at a HLS gap
+    // (no buffer, no recovery, red LIVE badge). Native HLS stays as an
+    // explicit fallback via the AirPlay button and for live channels.
+    @State private var useHLS = false
     @State private var hlsReady = false
     @State private var startTime = Date()
     @State private var tick = Date()
