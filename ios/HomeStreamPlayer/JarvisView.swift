@@ -13,7 +13,6 @@ struct JarvisView: View {
     @State private var busy = false
     @State private var autoSpeak = true
     @State private var playing: API.Stream?
-    @State private var mpvReady = false
     @State private var activeStream: API.Stream?
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
@@ -67,14 +66,13 @@ struct JarvisView: View {
         }
         .navigationTitle("Missy")
         .fullScreenCover(item: $playing) { stream in
-            // ONE stream: the URL from the single resolve. The sheet opens
-            // right away with a spinner; PlayerView loads that same URL only
-            // after mpvReady (real bytes confirmed) — no second resolve.
+            // ONE stream: the URL from the single resolve. mpv's first-frame
+            // signal keeps the spinner up until real video is rendered.
             if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
                 IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
             } else {
                 PlayerView(stream: stream, title: stream.title,
-                           resumeKey: "missy-\(stream.title)", waitForReady: !mpvReady)
+                           resumeKey: "missy-\(stream.title)", waitForReady: false)
             }
         }
         .onAppear {
@@ -436,7 +434,6 @@ struct JarvisView: View {
             // ask previously opened a barely-downloading file; the second ask
             // worked only because the torrent had warmed by then.
             let title = result.streamTitle ?? "Missy"
-            mpvReady = false
             UserDefaults.standard.removeObject(forKey: "missy-\(title)")
             let stream = API.Stream(title: title, url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
@@ -444,16 +441,14 @@ struct JarvisView: View {
             playing = stream                 // sheet appears immediately
             steps.append("▶ Playing on this iPhone")
 
+            // ONE URL, no re-resolve. Warm in the background so the Pi starts
+            // loading the torrent. mpv's own first-frame signal (voConfigured)
+            // drives the spinner — it hides only when real video is rendered,
+            // so a 1-byte range check can't fool us into showing a black frame.
             var warm = URLRequest(url: u)
             warm.setValue("bytes=0-0", forHTTPHeaderField: "Range")
             warm.timeoutInterval = 20
-            for _ in 0..<6 {
-                if let (_, res) = try? await URLSession.shared.data(for: warm),
-                   let code = (res as? HTTPURLResponse)?.statusCode,
-                   code == 200 || code == 206 { break }   // real bytes — mpv can load now
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-            }
-            mpvReady = true                  // tell PlayerView to load the file
+            Task { _ = try? await URLSession.shared.data(for: warm) }
         }
         if autoSpeak && error.isEmpty {
             speech.speak(reply)
