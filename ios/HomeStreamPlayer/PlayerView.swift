@@ -57,8 +57,10 @@ struct PlayerView: View {
                 MPVMetalPlayerView(coordinator: mpvCoord)
                     .play(playURL)
                     .onPropertyChange { _, name, data in
+                        if name == MPVProperty.voConfigured, let ready = data as? Bool, ready {
+                            playingOK = true   // first frame rendered — hide loading
+                        }
                         if name == MPVProperty.pausedForCache, let loading = data as? Bool {
-                            // mpv handles its own buffering; keep controls visible
                             if !loading { playingOK = true }
                         }
                     }

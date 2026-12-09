@@ -85,6 +85,7 @@ final class MPVMetalViewController: UIViewController {
         
         mpv_observe_property(mpv, 0, MPVProperty.videoParamsSigPeak, MPV_FORMAT_DOUBLE)
         mpv_observe_property(mpv, 0, MPVProperty.pausedForCache, MPV_FORMAT_FLAG)
+        mpv_observe_property(mpv, 0, MPVProperty.voConfigured, MPV_FORMAT_FLAG)
         mpv_set_wakeup_callback(self.mpv, { (ctx) in
             let client = unsafeBitCast(ctx, to: MPVMetalViewController.self)
             client.readEvents()
@@ -231,6 +232,11 @@ final class MPVMetalViewController: UIViewController {
                             let buffering = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee ?? true
                             DispatchQueue.main.async {
                                 self.playDelegate?.propertyChange(mpv: self.mpv, propertyName: propertyName, data: buffering)
+                            }
+                        case MPVProperty.voConfigured:
+                            let ready = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee ?? false
+                            DispatchQueue.main.async {
+                                self.playDelegate?.propertyChange(mpv: self.mpv, propertyName: propertyName, data: ready)
                             }
                         default: break
                         }
