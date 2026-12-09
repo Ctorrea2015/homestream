@@ -21,8 +21,8 @@ struct PlayerView: View {
     // so AVPlayer treats a movie as LIVE and simply STOPS at a HLS gap
     // (no buffer, no recovery, red LIVE badge). Native HLS stays as an
     // explicit fallback via the AirPlay button and for live channels.
-    @State private var useHLS = false
-    @State private var hlsReady = false
+    // Native AVPlayer with fragmented MP4 is primary: no HLS live-gap problem.
+    @State private var useHLS = true
     @State private var startTime = Date()
     @State private var tick = Date()
     @State private var cancellables: Set<AnyCancellable> = []
@@ -38,7 +38,10 @@ struct PlayerView: View {
     private var convertedURL: URL? {
         guard let s = stream.streamURL?.absoluteString else { return nil }
         let enc = s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s
-        return URL(string: "\(settings.serverURL)/api/tv/transcode?u=\(enc)&f=hls&vod=1")
+        // Fragmented MP4, not HLS: AVPlayer treats HLS without ENDLIST as a
+        // LIVE stream and stops at segment gaps mid-movie. fMP4 is a plain
+        // progressive file with no gaps.
+        return URL(string: "\(settings.serverURL)/api/tv/transcode?u=\(enc)&f=mp4")
     }
     @Environment(\.dismiss) private var dismiss
 
@@ -47,12 +50,7 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if useHLS && !hlsReady {
-                VStack(spacing: 10) {
-                    ProgressView().scaleEffect(1.3)
-                    Text("Preparing stream…").font(.caption).foregroundStyle(.white.opacity(0.8))
-                }
-            } else if useHLS, let u = convertedURL {
+            if useHLS, let u = convertedURL {
                 NativeHLSPlayer(url: u)
                     .ignoresSafeArea()
             } else if let playURL = stream.streamURL {
@@ -72,7 +70,7 @@ struct PlayerView: View {
                           onError: { message in
                             errorMessage = message
                             playerFailed = true
-                            if convertedURL != nil { useHLS = true; hlsReady = true }
+                            if convertedURL != nil { useHLS = true }
                           },
                           onAudioTracks: { tracks, current in
                               audioTracks = tracks
@@ -216,21 +214,8 @@ struct PlayerView: View {
             startTime = Date()
             Timer.publish(every: 1, on: .main, in: .common).autoconnect()
                 .sink { tick = $0 }.store(in: &cancellables)
-            // Warm ffmpeg's HLS session BEFORE AVPlayer opens it. First cold
-            // start can take ~30s; without this AVPlayer sees a 504 and shows
-            // the unavailable icon. Fall back to VLC if warming fails.
-            if useHLS, let u = convertedURL {
-                Task { @MainActor in
-                    var req = URLRequest(url: u)
-                    req.timeoutInterval = 50
-                    guard let (_, res) = try? await URLSession.shared.data(for: req),
-                          (res as? HTTPURLResponse)?.statusCode == 200 else {
-                        useHLS = false
-                        return
-                    }
-                    hlsReady = true
-                }
-            }
+            // fMP4 mode starts producing bytes immediately (no HLS 30s
+            // playlist wait), so the native player opens without warm-up.
         }
         .onChange(of: playingOK) { ok in if ok { startTime = Date() } }
         .onChange(of: tick) { _ in

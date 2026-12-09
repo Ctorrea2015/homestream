@@ -431,19 +431,6 @@ struct JarvisView: View {
             warm.timeoutInterval = 6
             _ = try? await URLSession.shared.data(for: warm)
 
-            // Missy is the one starting playback — warm the Pi's HLS transcode
-            // in the background NOW, while she's still replying. By the time
-            // the player opens, ffmpeg has already produced the first segment,
-            // so the native player starts fast instead of paying cold start.
-            let enc = u.absoluteString.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? u.absoluteString
-            if let hls = URL(string: "\(settings.serverURL)/api/tv/transcode?u=\(enc)&f=hls&vod=1") {
-                Task {
-                    var req = URLRequest(url: hls)
-                    req.timeoutInterval = 60
-                    _ = try? await URLSession.shared.data(for: req)
-                }
-            }
-
             let stream = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
