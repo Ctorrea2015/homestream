@@ -16,6 +16,8 @@ struct JarvisView: View {
     @State private var activeStream: API.Stream?
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
+    @State private var lastAskText = ""
+    @State private var lastAskAt = Date.distantPast
     @State private var stats: API.SystemStats?
     @State private var statsTask: Task<Void, Never>?
     @State private var status: [String: Bool] = [:]
@@ -413,6 +415,12 @@ struct JarvisView: View {
     func ask(text override: String? = nil) async {
         let text = (override ?? command).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        // Voice mode has two submit paths (final transcript + listening-stop
+        // fallback). They can both fire for one spoken command, causing two
+        // searches, two resolves and competing torrents.
+        let now = Date()
+        if text == lastAskText, now.timeIntervalSince(lastAskAt) < 4 { return }
+        lastAskText = text; lastAskAt = now
         busy = true; error = ""; reply = ""; steps = []
         if autoSpeak { speech.playAck() }
         let result = await API(base: settings.base).jarvis(text)
