@@ -11,6 +11,7 @@ struct PlayerView: View {
     let waitForReady: Bool
 
     @State private var position: Float = 0
+    @State private var resumeApplied = false
     @State private var time: TimeInterval = 0
     @State private var showControls = true
     @State private var playerID = 0
@@ -65,6 +66,16 @@ struct PlayerView: View {
                         // which showed a black screen for ~20s on cold torrents.
                         if name == MPVProperty.playbackTime, let t = data as? Double, t > 0.3 {
                             playingOK = true
+                            // mpv didn't get a startPosition like VLC did —
+                            // jump to the saved resume point once playback is
+                            // actually running (seek before this is ignored).
+                            if !resumeApplied {
+                                resumeApplied = true
+                                let frac = saved.float(forKey: resumeKey)
+                                if frac > 0.01, frac < 0.99 {
+                                    mpvCoord.seek(fraction: frac)
+                                }
+                            }
                         }
                         if name == MPVProperty.pausedForCache, let loading = data as? Bool,
                            !loading, playingOK { playingOK = true }

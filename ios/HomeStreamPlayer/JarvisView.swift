@@ -434,7 +434,8 @@ struct JarvisView: View {
             // ask previously opened a barely-downloading file; the second ask
             // worked only because the torrent had warmed by then.
             let title = result.streamTitle ?? "Missy"
-            UserDefaults.standard.removeObject(forKey: "missy-\(title)")
+            // Keep the saved position — PlayerView now resumes mpv from it.
+            // (It was cleared here before, so Missy movies always restarted.)
             let stream = API.Stream(title: title, url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream

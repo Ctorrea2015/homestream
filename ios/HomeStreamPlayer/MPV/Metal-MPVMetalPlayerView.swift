@@ -40,6 +40,10 @@ struct MPVMetalPlayerView: UIViewControllerRepresentable {
         func play(_ url: URL) {
             player?.loadFile(url)
         }
+
+        func seek(fraction: Float) {
+            player?.seek(fraction: fraction)
+        }
         
         func propertyChange(mpv: OpaquePointer, propertyName: String, data: Any?) {
             guard let player else { return }

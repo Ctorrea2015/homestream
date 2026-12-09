@@ -163,6 +163,14 @@ final class MPVMetalViewController: UIViewController {
         command("loadfile", args: args)
     }
     
+    /// Seek to a fraction (0...1) of the movie — used to resume where you left off.
+    func seek(fraction: Float) {
+        guard mpv != nil else { return }
+        var pct = Double(fraction)
+        pct = max(0, min(1, pct)) * 100
+        command("seek", args: [String(format: "%.3f", pct), "absolute-percent"])
+    }
+    
     func togglePause() {
         getFlag(MPVProperty.pause) ? play() : pause()
     }
