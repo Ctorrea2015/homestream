@@ -250,6 +250,15 @@ struct PlayerView: View {
             }
         }
         .preferredColorScheme(.dark)
+        // Transparent hit layer over the whole player (works for mpv/HLS/VLC):
+        // a tap anywhere brings the controls back. mpv's Metal layer swallows
+        // gestures attached to its own SwiftUI wrapper, so this sits on top.
+        .overlay {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation { showControls = true } }
+                .allowsHitTesting(!showControls)   // only when controls are hidden
+        }
         .sheet(isPresented: $showAudioPicker) { audioPickerSheet }
         .sheet(isPresented: $showAirPlayInfo) { airPlaySheet }
         .onAppear {
