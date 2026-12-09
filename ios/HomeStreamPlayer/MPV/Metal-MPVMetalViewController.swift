@@ -104,7 +104,10 @@ final class MPVMetalViewController: UIViewController {
     
     public func setupNotification() {
         NotificationCenter.default.addObserver(self, selector: #selector(enterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(enterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        // didBecomeActive (not willEnterForeground): during a phone call the
+        // app can enter foreground while still inactive, so play() was ignored
+        // and the movie stayed paused. Fire only when truly interactive.
+        NotificationCenter.default.addObserver(self, selector: #selector(enterForeground), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(orientationChanged), name: UIDevice.orientationDidChangeNotification, object: nil)
     }
     
@@ -123,6 +126,12 @@ final class MPVMetalViewController: UIViewController {
                           height: b.height * metalLayer.contentsScale)
         if size.width > 1, size.height > 1 { metalLayer.drawableSize = size }
         play()
+        // mpv can ignore the first play() while its VO is still resuming —
+        // retry once shortly after so a phone call never leaves it paused.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self, self.mpv != nil else { return }
+            if self.getFlag(MPVProperty.pause) { self.play() }
+        }
     }
     
     @objc private func orientationChanged() {
