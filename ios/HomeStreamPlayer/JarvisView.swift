@@ -419,17 +419,14 @@ struct JarvisView: View {
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
         if let url = result.streamURL, let u = URL(string: url) {
-            // Open the stream once ourselves before showing the player. The
-            // first VLC open often sat on "Connecting to stream…" while the
-            // Pi's ledger/torrent was still warming; the second try worked.
-            // A 1-byte Range fetch does that work up front.
+            // Don't block the player on a warm-up. Ollama (~15s) + resolve
+            // (~5s) already cost ~20s; waiting another 6s made it feel like
+            // 40s before anything appeared. Warm in the BACKGROUND instead —
+            // VLC's own open does the same work.
             var warm = URLRequest(url: u)
             warm.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-            // Cap the warm-up: waiting up to 45s made the player look like it
-            // never opened. 6s gives the Pi time to focus the file, then we
-            // present the player regardless (VLC still has its 2 retries).
-            warm.timeoutInterval = 6
-            _ = try? await URLSession.shared.data(for: warm)
+            warm.timeoutInterval = 8
+            Task { _ = try? await URLSession.shared.data(for: warm) }
 
             let title = result.streamTitle ?? "Missy"
             // A saved resume point can seek into pieces qB hasn't downloaded
