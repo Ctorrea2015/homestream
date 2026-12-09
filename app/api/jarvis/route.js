@@ -45,6 +45,7 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
  * iPhone app can show what actually happened.
  */
 export async function POST(request) {
+  const tStart = Date.now();
   let body = {};
   try { body = await request.json(); } catch {}
   const command = String(body?.command || "").trim().slice(0, 500);
@@ -119,6 +120,7 @@ export async function POST(request) {
         const text = parts.filter((p) => p.text).map((p) => p.text).join("\n").trim();
         if (!calls.length) {
           await ensureFireTV(command, toolCalls, steps, cfg);
+          console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (gemini)`);
           return NextResponse.json({ ok: true, reply: text || "Done.", steps, toolCalls, provider: "gemini" });
         }
         // Gemini 3.x requires original parts (with thoughtSignature) back.
@@ -156,6 +158,7 @@ export async function POST(request) {
         const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
         if (out.text && !out.calls.length) {
           await ensureFireTV(command, toolCalls, steps, cfg);
+          console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (ollama)`);
           return NextResponse.json({ ok: true, reply: out.text, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
         if (!out.calls.length) break;
