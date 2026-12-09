@@ -10,6 +10,7 @@ struct MPVProperty {
     static let videoParamsSceneMaxG = "video-params/scene-max-g"
     static let videoParamsSceneMaxB = "video-params/scene-max-b"
     static let voConfigured = "vo-configured"   // true when first frame output is ready
+    static let playbackTime = "time-pos"        // advances only once frames render
     static let pause = "pause"
     static let pausedForCache = "paused-for-cache"
 }

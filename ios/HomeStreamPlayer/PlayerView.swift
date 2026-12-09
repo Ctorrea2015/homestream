@@ -60,12 +60,14 @@ struct PlayerView: View {
                 MPVMetalPlayerView(coordinator: mpvCoord)
                     .play(playURL)
                     .onPropertyChange { _, name, data in
-                        if name == MPVProperty.voConfigured, let ready = data as? Bool, ready {
-                            playingOK = true   // first frame rendered — hide loading
+                        // Hide the spinner only when playback TIME advances —
+                        // vo-configured fires before any frame is painted,
+                        // which showed a black screen for ~20s on cold torrents.
+                        if name == MPVProperty.playbackTime, let t = data as? Double, t > 0.3 {
+                            playingOK = true
                         }
-                        if name == MPVProperty.pausedForCache, let loading = data as? Bool {
-                            if !loading { playingOK = true }
-                        }
+                        if name == MPVProperty.pausedForCache, let loading = data as? Bool,
+                           !loading, playingOK { playingOK = true }
                     }
                     .ignoresSafeArea()
             } else if useHLS, let u = convertedURL {

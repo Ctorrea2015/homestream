@@ -93,6 +93,7 @@ final class MPVMetalViewController: UIViewController {
         mpv_observe_property(mpv, 0, MPVProperty.videoParamsSigPeak, MPV_FORMAT_DOUBLE)
         mpv_observe_property(mpv, 0, MPVProperty.pausedForCache, MPV_FORMAT_FLAG)
         mpv_observe_property(mpv, 0, MPVProperty.voConfigured, MPV_FORMAT_FLAG)
+        mpv_observe_property(mpv, 0, MPVProperty.playbackTime, MPV_FORMAT_DOUBLE)
         mpv_set_wakeup_callback(self.mpv, { (ctx) in
             let client = unsafeBitCast(ctx, to: MPVMetalViewController.self)
             client.readEvents()
@@ -263,6 +264,15 @@ final class MPVMetalViewController: UIViewController {
                             let ready = UnsafePointer<Bool>(OpaquePointer(property.data))?.pointee ?? false
                             DispatchQueue.main.async {
                                 self.playDelegate?.propertyChange(mpv: self.mpv, propertyName: propertyName, data: ready)
+                            }
+                        case MPVProperty.playbackTime:
+                            // time-pos only advances once real frames render —
+                            // unlike vo-configured, which fires while the
+                            // picture is still black on a cold torrent.
+                            if let t = UnsafePointer<Double>(OpaquePointer(property.data))?.pointee {
+                                DispatchQueue.main.async {
+                                    self.playDelegate?.propertyChange(mpv: self.mpv, propertyName: propertyName, data: t)
+                                }
                             }
                         default: break
                         }
