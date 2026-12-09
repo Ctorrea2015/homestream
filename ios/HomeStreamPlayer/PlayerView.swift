@@ -193,9 +193,10 @@ struct PlayerView: View {
                         Slider(value: Binding(
                             get: { position },
                             set: { v in
-                                position = v                 // user drag only
+                                position = v
                                 saved.set(v, forKey: resumeKey)
-                                seekTo = v                   // explicit user seek
+                                seekTo = v                   // VLC path
+                                if useMPV { mpvCoord.seek(fraction: v) }  // mpv path
                             }
                         ), in: 0...1)
                             .accentColor(.white)
@@ -350,11 +351,14 @@ struct PlayerView: View {
     private func seekBy(_ seconds: Double) {
         guard duration > 0 else { return }
         let delta = Float(seconds / duration)
-        let next = min(1, max(0, position + delta))
+        // Use mpv's REAL current position (the UI `position` can be stale on
+        // a cold stream), so ±15s always lands where you expect.
+        let base = useMPV ? mpvCoord.currentFraction : position
+        let next = min(1, max(0, base + delta))
         position = next
         saved.set(next, forKey: resumeKey)
         seekTo = next
-        if useMPV { mpvCoord.seek(fraction: next) }   // mpv player, not just VLC
+        if useMPV { mpvCoord.seek(fraction: next) }
     }
 
     private func fmt(_ t: TimeInterval) -> String {

@@ -44,6 +44,8 @@ struct MPVMetalPlayerView: UIViewControllerRepresentable {
         func seek(fraction: Float) {
             player?.seek(fraction: fraction)
         }
+
+        var currentFraction: Float { player?.currentFraction() ?? 0 }
         
         func propertyChange(mpv: OpaquePointer, propertyName: String, data: Any?) {
             guard let player else { return }

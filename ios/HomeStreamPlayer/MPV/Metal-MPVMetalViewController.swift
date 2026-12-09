@@ -163,6 +163,14 @@ final class MPVMetalViewController: UIViewController {
         command("loadfile", args: args)
     }
     
+    /// Current playback position as a fraction (0...1).
+    func currentFraction() -> Float {
+        guard mpv != nil else { return 0 }
+        let len = getDouble("duration")
+        guard len > 0 else { return 0 }
+        return Float(max(0, min(1, getDouble(MPVProperty.playbackTime) / len)))
+    }
+    
     /// Seek to a fraction (0...1) of the movie — used to resume where you left off.
     func seek(fraction: Float) {
         guard mpv != nil else { return }
