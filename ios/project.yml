@@ -7,10 +7,17 @@ settings:
     PRODUCT_NAME: HomeStreamPlayer
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     TARGETED_DEVICE_FAMILY: "1,2"
+packages:
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    revision: 98c3453e252922e3136422da3fbb2e341ed9edc8
 targets:
   HomeStreamPlayer:
     type: application
     platform: iOS
+    dependencies:
+      - package: MPVKit
+        product: MPVKit
     sources:
       - path: HomeStreamPlayer
     settings:

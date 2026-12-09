@@ -32,6 +32,8 @@ struct PlayerView: View {
     @State private var selectedAudioTrack: Int = -1
     @State private var seekTo: Float = -1        // -1 = no pending seek; >=0 = seek to fraction
     @State private var duration: TimeInterval = 0
+    @StateObject private var mpvCoord = MPVMetalPlayerView.Coordinator()
+    @State private var useMPV = true
     @State private var isPaused = false
     @State private var volume: Float = 1.0
     @EnvironmentObject var settings: Settings
@@ -51,7 +53,17 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if useHLS, let u = convertedURL {
+            if useMPV, let playURL = stream.streamURL {
+                MPVMetalPlayerView(coordinator: mpvCoord)
+                    .play(playURL)
+                    .onPropertyChange { _, name, data in
+                        if name == MPVProperty.pausedForCache, let loading = data as? Bool {
+                            // mpv handles its own buffering; keep controls visible
+                            if !loading { playingOK = true }
+                        }
+                    }
+                    .ignoresSafeArea()
+            } else if useHLS, let u = convertedURL {
                 NativeHLSPlayer(url: u)
                     .ignoresSafeArea()
             } else if let playURL = stream.streamURL {
@@ -187,7 +199,7 @@ struct PlayerView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                     .padding(.top, 8)
             }
-            if !useHLS && (!playingOK || playerFailed) {
+            if !useMPV && !useHLS && (!playingOK || playerFailed) {
                 VStack(spacing: 14) {
                     ProgressView().scaleEffect(1.5)
                     Text(playerFailed ? errorMessage : "Connecting to stream…")
