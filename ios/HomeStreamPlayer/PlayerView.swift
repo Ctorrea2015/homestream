@@ -201,7 +201,9 @@ struct PlayerView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                     .padding(.top, 8)
             }
-            if !useMPV && !useHLS && (!playingOK || playerFailed) {
+            // mpv shows its spinner until the first real frame (voConfigured),
+            // so a cold torrent never appears as a black screen.
+            if (!useMPV && !useHLS && (!playingOK || playerFailed)) || (useMPV && !playingOK && !playerFailed) {
                 VStack(spacing: 14) {
                     ProgressView().scaleEffect(1.5)
                     Text(playerFailed ? errorMessage : "Connecting to stream…")

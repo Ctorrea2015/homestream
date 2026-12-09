@@ -427,14 +427,23 @@ struct JarvisView: View {
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
         if let url = result.streamURL, let u = URL(string: url) {
-            // Don't block the player on a warm-up. Ollama (~15s) + resolve
-            // (~5s) already cost ~20s; waiting another 6s made it feel like
-            // 40s before anything appeared. Warm in the BACKGROUND instead —
-            // VLC's own open does the same work.
+            // Present the player immediately (fast). Warm the stream in the
+            // BACKGROUND so the Pi's ledger/torrent starts loading while mpv
+            // shows its spinner. mpv hides the spinner only at the first real
+            // frame (voConfigured) — no blocking wait, no black screen.
             var warm = URLRequest(url: u)
             warm.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-            warm.timeoutInterval = 8
-            Task { _ = try? await URLSession.shared.data(for: warm) }
+            warm.timeoutInterval = 20
+            Task {
+                // Retry briefly until the Pi actually has head bytes (504s
+                // during cold starts previously led to a black player).
+                for _ in 0..<4 {
+                    if let (_, res) = try? await URLSession.shared.data(for: warm),
+                       let code = (res as? HTTPURLResponse)?.statusCode,
+                       code == 200 || code == 206 { break }
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+            }
 
             let title = result.streamTitle ?? "Missy"
             // A saved resume point can seek into pieces qB hasn't downloaded
