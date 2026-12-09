@@ -21,8 +21,9 @@ struct PlayerView: View {
     // so AVPlayer treats a movie as LIVE and simply STOPS at a HLS gap
     // (no buffer, no recovery, red LIVE badge). Native HLS stays as an
     // explicit fallback via the AirPlay button and for live channels.
-    // Native AVPlayer with fragmented MP4 is primary: no HLS live-gap problem.
-    @State private var useHLS = true
+    // VLC primary: AVPlayer rejects/blank-screens the Pi's fMP4 stream on
+    // this iPhone. Native HLS/fMP4 remains available as a manual fallback.
+    @State private var useHLS = false
     @State private var startTime = Date()
     @State private var tick = Date()
     @State private var cancellables: Set<AnyCancellable> = []
