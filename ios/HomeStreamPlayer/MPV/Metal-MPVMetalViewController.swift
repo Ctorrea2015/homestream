@@ -48,7 +48,14 @@ final class MPVMetalViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         
-        metalLayer.frame = view.bounds
+        let b = view.bounds
+        metalLayer.frame = b
+        // The demo's MetalLayer override can swallow a transient (0,0)
+        // drawableSize during rotation, leaving the old portrait render
+        // target — half the movie after rotating. Set it explicitly.
+        let scale = metalLayer.contentsScale
+        let size = CGSize(width: b.width * scale, height: b.height * scale)
+        if size.width > 1, size.height > 1 { metalLayer.drawableSize = size }
     }
     
     func setupMpv() {
