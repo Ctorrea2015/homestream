@@ -114,7 +114,10 @@ struct PlayerView: View {
                 .id(playerID)
                 .scaleEffect(zoom)                       // pinch / double-tap zoom
                 .ignoresSafeArea()
-                .onTapGesture { withAnimation { showControls.toggle() } }
+                // Tap anywhere on the picture to bring the controls back.
+                // Always SHOW (not toggle) so a tap can never hide them and
+                // leave you with no play button — e.g. after a phone call.
+                .onTapGesture { withAnimation { showControls = true } }
                 .gesture(
                     TapGesture(count: 2).onEnded {
                         withAnimation { zoom = (zoom > 1.01) ? 1.0 : 1.8 } // double-tap: 1x <-> 1.8x
