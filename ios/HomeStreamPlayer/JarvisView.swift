@@ -13,6 +13,7 @@ struct JarvisView: View {
     @State private var busy = false
     @State private var autoSpeak = true
     @State private var playing: API.Stream?
+    @State private var mpvReady = false
     @State private var activeStream: API.Stream?
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
@@ -66,11 +67,14 @@ struct JarvisView: View {
         }
         .navigationTitle("Missy")
         .fullScreenCover(item: $playing) { stream in
-            // Original behavior: the HUD presents the player directly.
+            // ONE stream: the URL from the single resolve. The sheet opens
+            // right away with a spinner; PlayerView loads that same URL only
+            // after mpvReady (real bytes confirmed) — no second resolve.
             if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
                 IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
             } else {
-                PlayerView(stream: stream, title: stream.title, resumeKey: "missy-\(stream.title)")
+                PlayerView(stream: stream, title: stream.title,
+                           resumeKey: "missy-\(stream.title)", waitForReady: !mpvReady)
             }
         }
         .onAppear {
@@ -427,40 +431,33 @@ struct JarvisView: View {
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
         if let url = result.streamURL, let u = URL(string: url) {
-            // Present the player immediately (fast). Warm the stream in the
-            // BACKGROUND so the Pi's ledger/torrent starts loading while mpv
-            // shows its spinner. mpv hides the spinner only at the first real
-            // frame (voConfigured) — no blocking wait, no black screen.
-            var warm = URLRequest(url: u)
-            warm.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-            warm.timeoutInterval = 20
-            Task {
-                // Retry briefly until the Pi actually has head bytes (504s
-                // during cold starts previously led to a black player).
-                for _ in 0..<4 {
-                    if let (_, res) = try? await URLSession.shared.data(for: warm),
-                       let code = (res as? HTTPURLResponse)?.statusCode,
-                       code == 200 || code == 206 { break }
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                }
-            }
-
+            // Present the player instantly (spinner shows — feels fast), but
+            // WAIT for real bytes before handing the URL to mpv. A cold first
+            // ask previously opened a barely-downloading file; the second ask
+            // worked only because the torrent had warmed by then.
             let title = result.streamTitle ?? "Missy"
-            // A saved resume point can seek into pieces qB hasn't downloaded
-            // yet — VLC then sits on "Connecting to stream…". Missy plays
-            // start from the beginning.
+            mpvReady = false
             UserDefaults.standard.removeObject(forKey: "missy-\(title)")
             let stream = API.Stream(title: title, url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
-            playing = stream
+            playing = stream                 // sheet appears immediately
             steps.append("▶ Playing on this iPhone")
+
+            var warm = URLRequest(url: u)
+            warm.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+            warm.timeoutInterval = 20
+            for _ in 0..<6 {
+                if let (_, res) = try? await URLSession.shared.data(for: warm),
+                   let code = (res as? HTTPURLResponse)?.statusCode,
+                   code == 200 || code == 206 { break }   // real bytes — mpv can load now
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            mpvReady = true                  // tell PlayerView to load the file
         }
         if autoSpeak && error.isEmpty {
             speech.speak(reply)
-            // A movie just opened on this phone — never reopen the mic behind
-            // the player and transcribe the film's audio as commands.
-            if activeStream != nil { speech.autoRelisten = false }
+            if playing != nil { speech.autoRelisten = false }
         }
     }
 }

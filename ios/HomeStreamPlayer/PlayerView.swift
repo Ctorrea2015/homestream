@@ -6,6 +6,9 @@ struct PlayerView: View {
     let stream: API.Stream
     let title: String
     let resumeKey: String
+    /// When true, show the spinner and don't load the file until the parent
+    /// confirms the single stream URL has real bytes (no second resolve).
+    let waitForReady: Bool
 
     @State private var position: Float = 0
     @State private var time: TimeInterval = 0
@@ -53,7 +56,7 @@ struct PlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if useMPV, let playURL = stream.streamURL {
+            if useMPV, let playURL = stream.streamURL, !waitForReady {
                 MPVMetalPlayerView(coordinator: mpvCoord)
                     .play(playURL)
                     .onPropertyChange { _, name, data in
@@ -201,9 +204,9 @@ struct PlayerView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                     .padding(.top, 8)
             }
-            // mpv shows its spinner until the first real frame (voConfigured),
-            // so a cold torrent never appears as a black screen.
-            if (!useMPV && !useHLS && (!playingOK || playerFailed)) || (useMPV && !playingOK && !playerFailed) {
+            // Spinner appears INSTANTLY on the sheet, then stays until the
+            // single stream has real bytes and mpv renders its first frame.
+            if waitForReady || (!useMPV && !useHLS && (!playingOK || playerFailed)) || (useMPV && !playingOK && !playerFailed) {
                 VStack(spacing: 14) {
                     ProgressView().scaleEffect(1.5)
                     Text(playerFailed ? errorMessage : "Connecting to stream…")
