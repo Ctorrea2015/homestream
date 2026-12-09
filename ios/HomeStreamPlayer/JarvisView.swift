@@ -431,7 +431,12 @@ struct JarvisView: View {
             warm.timeoutInterval = 6
             _ = try? await URLSession.shared.data(for: warm)
 
-            let stream = API.Stream(title: result.streamTitle ?? "Missy", url: u.absoluteString, behaviorHints: nil)
+            let title = result.streamTitle ?? "Missy"
+            // A saved resume point can seek into pieces qB hasn't downloaded
+            // yet — VLC then sits on "Connecting to stream…". Missy plays
+            // start from the beginning.
+            UserDefaults.standard.removeObject(forKey: "missy-\(title)")
+            let stream = API.Stream(title: title, url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
             playing = stream
