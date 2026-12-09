@@ -269,6 +269,12 @@ struct PlayerView: View {
             // playlist wait), so the native player opens without warm-up.
         }
         .onChange(of: playingOK) { ok in if ok { startTime = Date() } }
+        .onChange(of: isPaused) { paused in
+            // The play/pause button drives mpv too (was VLC-only).
+            if useMPV {
+                if paused { mpvCoord.player?.pause() } else { mpvCoord.player?.play() }
+            }
+        }
         .onChange(of: tick) { _ in
             // No automatic player recreation. A timer-driven reopen killed a
             // healthy, fully-downloaded movie mid-play (Barbie): re-instantiating
@@ -348,6 +354,7 @@ struct PlayerView: View {
         position = next
         saved.set(next, forKey: resumeKey)
         seekTo = next
+        if useMPV { mpvCoord.seek(fraction: next) }   // mpv player, not just VLC
     }
 
     private func fmt(_ t: TimeInterval) -> String {
