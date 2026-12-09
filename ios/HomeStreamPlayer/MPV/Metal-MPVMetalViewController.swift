@@ -108,13 +108,19 @@ final class MPVMetalViewController: UIViewController {
     }
     
     @objc public func enterBackground() {
-        // fix black screen issue when app enter foreground again
+        // Pause only. Toggling vid=no here left a BLACK picture with audio
+        // still advancing to 100% when the app returned (control center,
+        // Tailscale/Siri interruption). Keep the video output alive.
         pause()
-        checkError(mpv_set_option_string(mpv, "vid", "no"))
     }
     
     @objc public func enterForeground() {
-        checkError(mpv_set_option_string(mpv, "vid", "auto"))
+        // Re-assert the Metal drawable after a background/resume, then play.
+        // No vid toggle — that was the black-screen cause.
+        let b = view.bounds
+        let size = CGSize(width: b.width * metalLayer.contentsScale,
+                          height: b.height * metalLayer.contentsScale)
+        if size.width > 1, size.height > 1 { metalLayer.drawableSize = size }
         play()
     }
     
