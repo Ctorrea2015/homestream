@@ -162,7 +162,9 @@ function buildArgs(target, encoder, mode, dir, keepAll, seek) {
   } else {
     args.push(
       "-f", "mp4",
-      "-movflags", "frag_keyframe+empty_moov+faststart",
+      // faststart conflicts with fragmented output — it produced an MP4 that
+      // AVPlayer and even ffprobe reject (play icon with a line).
+      "-movflags", "frag_keyframe+empty_moov",
       "pipe:1",
     );
   }
