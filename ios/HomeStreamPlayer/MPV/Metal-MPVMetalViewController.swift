@@ -35,7 +35,6 @@ final class MPVMetalViewController: UIViewController {
         metalLayer.contentsScale = UIScreen.main.nativeScale
         metalLayer.framebufferOnly = true
         metalLayer.backgroundColor = UIColor.black.cgColor
-        metalLayer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         
         view.layer.addSublayer(metalLayer)
         
