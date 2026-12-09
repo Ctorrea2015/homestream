@@ -307,6 +307,9 @@ export async function GET(request) {
     headers: {
       "Content-Type": "video/mp4",
       "Cache-Control": "no-store",
+      // AVPlayer treats a byte-range-capable response as a normal file;
+      // without this it can reject the progressive fMP4 stream.
+      "Accept-Ranges": "bytes",
     },
   });
 }
