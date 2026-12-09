@@ -104,6 +104,7 @@ final class MPVMetalViewController: UIViewController {
     public func setupNotification() {
         NotificationCenter.default.addObserver(self, selector: #selector(enterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(enterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(orientationChanged), name: UIDevice.orientationDidChangeNotification, object: nil)
     }
     
     @objc public func enterBackground() {
@@ -115,6 +116,18 @@ final class MPVMetalViewController: UIViewController {
     @objc public func enterForeground() {
         checkError(mpv_set_option_string(mpv, "vid", "auto"))
         play()
+    }
+    
+    @objc private func orientationChanged() {
+        // mpv's gpu-next VO caches the window size from when it was created.
+        // Recreate the video output after rotation so it fills the new frame.
+        guard mpv != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self = self, self.mpv != nil else { return }
+            self.checkError(mpv_set_option_string(self.mpv, "vid", "no"))
+            self.checkError(mpv_set_option_string(self.mpv, "vid", "auto"))
+            self.metalLayer.frame = self.view.bounds
+        }
     }
     
     
