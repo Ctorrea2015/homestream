@@ -29,12 +29,13 @@ final class MPVMetalViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        metalLayer.frame = view.frame
-        print(view.bounds)
-        print(view.frame)
+        // Use BOUNDS (own coordinate space), not frame — view.frame is in the
+        // parent's space and gave half a picture after rotation to landscape.
+        metalLayer.frame = view.bounds
         metalLayer.contentsScale = UIScreen.main.nativeScale
         metalLayer.framebufferOnly = true
         metalLayer.backgroundColor = UIColor.black.cgColor
+        metalLayer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         
         view.layer.addSublayer(metalLayer)
         
@@ -48,7 +49,7 @@ final class MPVMetalViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         
-        metalLayer.frame = view.frame
+        metalLayer.frame = view.bounds
     }
     
     func setupMpv() {
