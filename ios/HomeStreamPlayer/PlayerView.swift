@@ -68,6 +68,12 @@ struct PlayerView: View {
                         }
                         if name == MPVProperty.pausedForCache, let loading = data as? Bool,
                            !loading, playingOK { playingOK = true }
+                        // Keep the UI play/pause icon in sync when mpv pauses
+                        // itself (phone call / interruption), so the button
+                        // shows ▶ and actually resumes instead of pausing again.
+                        if name == MPVProperty.pause, let paused = data as? Bool {
+                            isPaused = paused
+                        }
                     }
                     .ignoresSafeArea()
             } else if useHLS, let u = convertedURL {
