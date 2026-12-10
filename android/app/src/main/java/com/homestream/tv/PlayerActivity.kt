@@ -1,7 +1,10 @@
 package com.homestream.tv
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +37,36 @@ class PlayerActivity : Activity() {
     private var startedAt = 0L
     private var restartCount = 0
     private var userPaused = false
+
+    /** Jarvis controls go straight to the player — Android media keys are
+     *  delivered to the system/other apps instead of LibVLC. Broadcast from
+     *  ADB with: am broadcast -a com.homestream.tv.CONTROL --es action pause */
+    private val controlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.getStringExtra("action")) {
+                "pause" -> { userPaused = true; player?.pause() }
+                "play" -> { userPaused = false; player?.play() }
+                "play_pause" -> {
+                    userPaused = player?.isPlaying == true
+                    player?.let { if (it.isPlaying) it.pause() else it.play() }
+                }
+                "stop" -> { player?.stop(); finish() }
+                "rewind" -> player?.let { it.time = (it.time - 10000).coerceAtLeast(0) }
+                "forward" -> player?.let { it.time += 10000 }
+            }
+            showControls()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        registerReceiver(controlReceiver, IntentFilter("com.homestream.tv.CONTROL"))
+    }
+
+    override fun onStop() {
+        try { unregisterReceiver(controlReceiver) } catch {}
+        super.onStop()
+    }
 
     companion object {
         private var pendingUrl = ""

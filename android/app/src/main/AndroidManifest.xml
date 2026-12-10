@@ -26,6 +26,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="homestream" android:host="play" />
             </intent-filter>
+
         </activity>
 
         <activity android:name=".PlayerActivity" android:exported="false" />
