@@ -13,7 +13,8 @@ export async function POST(request) {
   const b = await request.json().catch(() => ({}));
   const hash = String(b?.infoHash || "").toLowerCase();
   if (!/^[a-f0-9]{40}$/.test(hash)) return NextResponse.json({ error: "Provide a valid infoHash" }, { status: 400 });
-  if (b.remove) {
+  const removing = b.remove === true || b.remove === "1" || b.remove === 1;
+  if (removing) {
     await unpin(hash);
     // Also delete the torrent + files from qB and Riptide so disk is reclaimed.
     const results = {};

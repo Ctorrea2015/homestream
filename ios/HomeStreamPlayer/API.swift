@@ -54,7 +54,11 @@ struct API {
         var req = URLRequest(url: base.appendingPathComponent("/api/offline/keep"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["infoHash": hash, "title": title, "year": year, "remove": remove, "name": name])
+        // Values must be a single JSON type — Bool can't mix with Strings.
+        req.httpBody = try? JSONEncoder().encode([
+            "infoHash": hash, "title": title, "year": year, "name": name,
+            "remove": remove ? "1" : "0",
+        ])
         guard let (_, res) = try? await URLSession.shared.data(for: req) else { return false }
         return (res as? HTTPURLResponse)?.statusCode == 200
     }

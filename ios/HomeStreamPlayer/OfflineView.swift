@@ -28,7 +28,7 @@ struct OfflineView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(m.title).font(.subheadline.bold()).lineLimit(2)
                                     HStack(spacing: 6) {
-                                        if !m.year.isEmpty { Text(m.year).font(.caption2).foregroundStyle(.secondary) }
+                                        if let y = m.year, !y.isEmpty { Text(y).font(.caption2).foregroundStyle(.secondary) }
                                         Text("\(m.sizeMB) MB · on Pi").font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }
