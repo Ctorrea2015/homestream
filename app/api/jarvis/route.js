@@ -17,11 +17,41 @@ const SYSTEM_PROMPT =
 // trusting the model to chain the two tools.
 const TV_CUE = /\b(on|to|onto|for)\s+(the\s+)?(tv|telly|television|fire\s?tv|fire\s?stick|firestick|big\s+screen)\b|\bcast\b|\bfire\s?stick\b/i;
 
+// Pull a title out of a spoken command when the model skipped play_movie.
+function titleFromCommand(command, toolCalls) {
+  const fake = toolCalls.find((t) => t.name === "firetv_play" && t.args?.title);
+  if (fake) return String(fake.args.title);
+  return String(command || "")
+    .replace(/^\s*(hey\s+|ok\s+)?(missy|jarvis)\s*[,:]?\s*/i, "")
+    .replace(/\b(please|can you|could you)\s*/gi, "")
+    .replace(/\b(play|watch|start|put on|cast)\s*/i, "")
+    .replace(/\b(on|to|onto)\s+(the\s+)?(tv|telly|television|fire\s?tv|fire\s?stick|firestick|big\s+screen)\b/gi, "")
+    .replace(/[?.!,]+$/g, "")
+    .trim();
+}
+
 async function ensureFireTV(command, toolCalls, steps, cfg) {
   if (!TV_CUE.test(String(command || ""))) return;
-  if (toolCalls.some((t) => t.name === "firetv_play")) return; // already launched — don't double-fire
-  const played = toolCalls.find((t) =>
+  // A successful cast with a REAL HomeStream stream URL counts as done.
+  if (toolCalls.some((t) => t.name === "firetv_play" && t.result?.ok &&
+      /\/(api\/torrent\/stream|api\/iptv\/)/i.test(String(t.args?.streamUrl || "")))) return;
+  let played = toolCalls.find((t) =>
     (t.name === "play_movie" || t.name === "play_channel") && t.result?.ok && t.result?.streamUrl);
+  // Local models often call firetv_play directly with an invented URL, never
+  // resolving the movie. Do the real lookup here, then cast that stream.
+  if (!played) {
+    const title = titleFromCommand(command, toolCalls);
+    if (title) {
+      try {
+        const result = await runTool("play_movie", { title, type: "movie" }, cfg);
+        toolCalls.push({ name: "play_movie", args: { title, type: "movie" }, result });
+        steps.push({ name: "play_movie", ok: !!result.ok, detail: result.error || "" });
+        if (result.ok && result.streamUrl) played = { result };
+      } catch (e) {
+        console.error(`[jarvis] fallback play_movie failed: ${String(e).slice(0, 80)}`);
+      }
+    }
+  }
   if (!played) return;
   const title = played.result.title || played.result.name || "HomeStream";
   try {
