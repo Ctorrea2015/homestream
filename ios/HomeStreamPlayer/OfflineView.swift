@@ -63,10 +63,12 @@ struct OfflineView: View {
             .navigationTitle("Offline")
             .task { await load() }
             .refreshable { await load() }
-            .sheet(item: $playing) { stream in
-                PlayerView(stream: stream, title: stream.title,
-                           resumeKey: "offline-\(stream.title)", waitForReady: false)
-            }
+        }
+        .fullScreenCover(item: $playing) { stream in
+            // Cover OUTSIDE the NavigationStack — a sheet inside it made
+            // closing the player pop the stack / kick out of the app.
+            PlayerView(stream: stream, title: stream.title,
+                       resumeKey: "offline-\(stream.title)", waitForReady: false)
         }
     }
 
