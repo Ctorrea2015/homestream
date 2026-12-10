@@ -32,6 +32,9 @@ function titleFromCommand(command, toolCalls) {
 
 async function ensureFireTV(command, toolCalls, steps, cfg) {
   if (!TV_CUE.test(String(command || ""))) return;
+  // Control commands ("pause on the Firestick") are not play requests —
+  // never fall back to play_movie with words like "pause the movie".
+  if (toolCalls.some((t) => t.name === "firetv_control")) return;
   // A successful cast with a REAL HomeStream stream URL counts as done.
   if (toolCalls.some((t) => t.name === "firetv_play" && t.result?.ok &&
       /\/(api\/torrent\/stream|api\/iptv\/)/i.test(String(t.args?.streamUrl || "")))) return;
