@@ -11,7 +11,8 @@ struct RootView: View {
                 BrowseView(type: "series").tabItem { Label("Shows", systemImage: "tv.fill") }.tag(1)
                 SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
                 IPTVView().tabItem { Label("Live TV", systemImage: "square.stack.fill") }.tag(3)
-                SettingsView().tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(4)
+                OfflineView().tabItem { Label("Offline", systemImage: "arrow.down.to.line.circle") }.tag(4)
+                SettingsView().tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(5)
             }
             .tint(.orange)
 

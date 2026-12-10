@@ -1,0 +1,68 @@
+import SwiftUI
+
+/// Movies kept on the Pi — fully downloaded, playable instantly with no peers.
+struct OfflineView: View {
+    @EnvironmentObject var settings: Settings
+    @State private var movies: [API.OfflineMovie] = []
+    @State private var playing: API.Stream?
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading {
+                    ProgressView("Checking Pi…")
+                } else if movies.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "arrow.down.to.line.circle").font(.system(size: 52))
+                        Text("No kept movies").font(.headline)
+                        Text("Open a movie and tap Keep to save it on the Pi for offline, instant playback.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .padding(.horizontal, 40)
+                    }
+                } else {
+                    List {
+                        ForEach(movies) { m in
+                            HStack(spacing: 12) {
+                                Image(systemName: "film").font(.title2).foregroundStyle(.orange)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(m.title).font(.subheadline.bold()).lineLimit(2)
+                                    HStack(spacing: 6) {
+                                        if !m.year.isEmpty { Text(m.year).font(.caption2).foregroundStyle(.secondary) }
+                                        Text("\(m.sizeMB) MB · on Pi").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Button { playing = API.Stream(title: m.title, url: m.streamUrl, behaviorHints: nil) } label: {
+                                    Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.orange)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    Task {
+                                        _ = await API(base: settings.base).setKeep(m.hash, title: m.title, year: m.year ?? "", remove: true)
+                                        await load()
+                                    }
+                                } label: { Label("Delete", systemImage: "trash") }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Offline")
+            .task { await load() }
+            .refreshable { await load() }
+            .sheet(item: $playing) { stream in
+                PlayerView(stream: stream, title: stream.title,
+                           resumeKey: "offline-\(stream.title)", waitForReady: false)
+            }
+        }
+    }
+
+    func load() async {
+        loading = true
+        movies = await API(base: settings.base).offlineMovies()
+        loading = false
+    }
+}

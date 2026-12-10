@@ -35,6 +35,30 @@ struct API {
         var isAuto: Bool { title.contains("Auto") }
     }
 
+    struct OfflineMovie: Decodable, Identifiable {
+        let hash: String
+        let title: String
+        let year: String?
+        let name: String
+        let sizeMB: Int
+        let streamUrl: String
+        var id: String { hash }
+    }
+    func offlineMovies() async -> [OfflineMovie] {
+        guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/offline")),
+              (res as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        struct R: Decodable { let ok: Bool?; let movies: [OfflineMovie]? }
+        return (try? JSONDecoder().decode(R.self, from: data))?.movies ?? []
+    }
+    func setKeep(_ hash: String, title: String, year: String, remove: Bool) async -> Bool {
+        var req = URLRequest(url: base.appendingPathComponent("/api/offline/keep"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["infoHash": hash, "title": title, "year": year, "remove": remove])
+        guard let (_, res) = try? await URLSession.shared.data(for: req) else { return false }
+        return (res as? HTTPURLResponse)?.statusCode == 200
+    }
+
     private func get(_ path: String) async throws -> Data {
         var url = base.appendingPathComponent(path)
         var c = URLComponents(url: url, resolvingAgainstBaseURL: false)!

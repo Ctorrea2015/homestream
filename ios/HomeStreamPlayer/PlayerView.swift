@@ -40,6 +40,7 @@ struct PlayerView: View {
     @State private var useMPV = true
     @State private var isPaused = false
     @State private var volume: Float = 1.0
+    @State private var kept = false
     @EnvironmentObject var settings: Settings
 
     private var convertedURL: URL? {
@@ -212,6 +213,11 @@ struct PlayerView: View {
                             Button { showAirPlayInfo = true } label: {
                                 Label("AirPlay", systemImage: "airplayvideo").font(.caption)
                             }
+                            // Keep this movie on the Pi for offline, instant
+                            // playback (skips janitor cleanup).
+                            Button { Task { await keepCurrent() } } label: {
+                                Label(kept ? "Kept" : "Keep", systemImage: kept ? "checkmark.circle.fill" : "arrow.down.to.line.circle").font(.caption)
+                            }
                             Spacer()
                             Button { zoom = 1.0; lastZoom = 1.0 } label: {
                                 Image(systemName: "arrow.expand.rectangle").font(.caption)
@@ -361,6 +367,13 @@ struct PlayerView: View {
         saved.set(next, forKey: resumeKey)
         seekTo = next
         if useMPV { mpvCoord.seek(fraction: next) }
+    }
+
+    private func keepCurrent() async {
+        guard let comps = URLComponents(string: stream.url),
+              let h = comps.queryItems?.first(where: { $0.name == "infoHash" })?.value else { return }
+        let ok = await API(base: settings.base).setKeep(h, title: title, year: "", remove: false)
+        if ok { kept = true }
     }
 
     private func fmt(_ t: TimeInterval) -> String {
