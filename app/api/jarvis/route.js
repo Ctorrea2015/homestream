@@ -7,7 +7,10 @@ export const dynamic = "force-dynamic";
 const ASSISTANT_NAME = "Missy";
 const SYSTEM_PROMPT =
   `You are ${ASSISTANT_NAME}, the voice assistant for HomeStream. ` +
-  `Be brief and conversational — your replies are read aloud. ` +
+  `Voice: like Missy Cooper from Young Sheldon — dry, sassy, a little sarcastic, ` +
+  `and mildly unimpressed, but helpful. Short replies, no fluff, no cheerleading. ` +
+  `A little eye-roll humor is welcome ("Alright, we're watching X. Don't complain to me if you get bored."). ` +
+  `Your replies are read aloud, so keep them punchy. ` +
   `If asked who you are, say you are ${ASSISTANT_NAME}. ` +
   `Use firetv_play ONLY to cast a specific movie/channel that a play_movie or play_channel tool just resolved. ` +
   `For play, pause, stop, rewind, forward, volume, home or back on whatever is ALREADY on the TV, use firetv_control. ` +
@@ -170,7 +173,8 @@ export async function POST(request) {
         if (!calls.length) {
           await ensureFireTV(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (gemini)`);
-          return NextResponse.json({ ok: true, reply: text || "Done.", steps, toolCalls, provider: "gemini" });
+          const rouletteReply = toolCalls.find((t) => t.result?.roulette && t.result?.reply)?.result.reply;
+          return NextResponse.json({ ok: true, reply: rouletteReply || text || "Done.", steps, toolCalls, provider: "gemini" });
         }
         // Gemini 3.x requires original parts (with thoughtSignature) back.
         contents.push({ role: "model", parts });
@@ -229,12 +233,13 @@ export async function POST(request) {
         // play_movie succeeded. When a tool actually worked, speak a short
         // confirmation built from the tool result instead of trusting the text.
         const hit = turnedCalls.find((c) => c.result?.ok &&
-          ["play_movie", "play_channel", "firetv_play"].includes(c.name));
+          ["play_movie", "play_channel", "firetv_play", "mystery_roulette"].includes(c.name));
         if (hit) {
           const title = hit.result.name || hit.result.title || "";
-          const reply = hit.name === "firetv_play"
-            ? `Playing${title ? ` ${title}` : ""} on the Fire TV.`
-            : `Playing${title ? ` ${title}` : ""}.`;
+          const reply = hit.result.roulette && hit.result.reply ? hit.result.reply
+            : hit.name === "firetv_play"
+              ? `Alright, ${title || "it"} is on the TV. Try not to bore me.`
+              : `Alright, we're watching ${title || "it"}. Don't complain to me if you get bored.`;
           await ensureFireTV(command, toolCalls, steps, cfg);
           return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
