@@ -37,6 +37,20 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
       /\/(api\/torrent\/stream|api\/iptv\/)/i.test(String(t.args?.streamUrl || "")))) return;
   let played = toolCalls.find((t) =>
     (t.name === "play_movie" || t.name === "play_channel") && t.result?.ok && t.result?.streamUrl);
+  // Small models call play_channel for MOVIE titles ("play Madagascar on the
+  // firestick" → a 24/7 movie channel). A generic IPTV channel is never the
+  // right target for a title request — resolve the actual movie instead.
+  if (played?.name === "play_channel") {
+    const title = titleFromCommand(command, toolCalls);
+    try {
+      const movie = await runTool("play_movie", { title, type: "movie" }, cfg);
+      toolCalls.push({ name: "play_movie", args: { title, type: "movie" }, result: movie });
+      steps.push({ name: "play_movie", ok: !!movie.ok, detail: movie.error || "" });
+      if (movie.ok && movie.streamUrl) played = { result: movie };
+    } catch (e) {
+      console.error(`[jarvis] movie correction failed: ${String(e).slice(0, 80)}`);
+    }
+  }
   // Local models often call firetv_play directly with an invented URL, never
   // resolving the movie. Do the real lookup here, then cast that stream.
   if (!played) {
