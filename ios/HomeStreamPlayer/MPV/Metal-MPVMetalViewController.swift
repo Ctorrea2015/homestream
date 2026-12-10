@@ -161,6 +161,32 @@ final class MPVMetalViewController: UIViewController {
         }
         
         command("loadfile", args: args)
+        // Auto-select an English audio track once the file's track list is
+        // known — mpv defaults to the file's first track, often a foreign dub.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            self?.selectEnglishAudio()
+        }
+    }
+    
+    /// Pick the first audio track whose language is English from mpv's
+    /// track-list (lang / title), if there is one.
+    func selectEnglishAudio() {
+        guard mpv != nil else { return }
+        guard let json = getString("track-list"),
+              let data = json.data(using: .utf8),
+              let tracks = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        for t in tracks {
+            guard let type = t["type"] as? String, type == "audio",
+                  let aid = t["id"] as? Int else { continue }
+            let lang = String(t["lang"] as? String ?? "").lowercased()
+            let title = String(t["title"] as? String ?? "").lowercased()
+            if lang.hasPrefix("en") || title.contains("english") || title.contains("eng") {
+                var a = Int32(aid)
+                mpv_set_property(mpv, "aid", MPV_FORMAT_INT64, &a)
+                print("[mpv] selected English audio track \(aid)")
+                return
+            }
+        }
     }
     
     /// Current playback position as a fraction (0...1).
