@@ -41,7 +41,7 @@ struct OfflineView: View {
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
                                     Task {
-                                        _ = await API(base: settings.base).setKeep(m.hash, title: m.title, year: m.year ?? "", remove: true)
+                                        _ = await API(base: settings.base).setKeep(m.hash, title: m.title, year: m.year ?? "", remove: true, name: m.name)
                                         await load()
                                     }
                                 } label: { Label("Delete", systemImage: "trash") }

@@ -50,11 +50,11 @@ struct API {
         struct R: Decodable { let ok: Bool?; let movies: [OfflineMovie]? }
         return (try? JSONDecoder().decode(R.self, from: data))?.movies ?? []
     }
-    func setKeep(_ hash: String, title: String, year: String, remove: Bool) async -> Bool {
+    func setKeep(_ hash: String, title: String, year: String, remove: Bool, name: String = "") async -> Bool {
         var req = URLRequest(url: base.appendingPathComponent("/api/offline/keep"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["infoHash": hash, "title": title, "year": year, "remove": remove])
+        req.httpBody = try? JSONEncoder().encode(["infoHash": hash, "title": title, "year": year, "remove": remove, "name": name])
         guard let (_, res) = try? await URLSession.shared.data(for: req) else { return false }
         return (res as? HTTPURLResponse)?.statusCode == 200
     }
