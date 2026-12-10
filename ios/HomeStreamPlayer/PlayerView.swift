@@ -118,7 +118,9 @@ struct PlayerView: View {
                                       t.name.localizedCaseInsensitiveContains("english") ||
                                       t.name.localizedCaseInsensitiveContains("eng")
                                   }
-                                  selectedAudioTrack = english?.index ?? current
+                                  // No English label? Pick the first track instead of
+                                  // the file's foreign-language default.
+                                  selectedAudioTrack = english?.index ?? tracks.first?.index ?? current
                               }
                           },
                           selectedAudioTrack: $selectedAudioTrack)
