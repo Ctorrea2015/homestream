@@ -71,8 +71,11 @@ struct JarvisView: View {
             if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
                 IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
             } else {
+                // Include season/episode in the key so each episode has its
+                // own resume position (otherwise S01E01's position was applied
+                // to S01E02 and a fresh episode jumped mid-way).
                 PlayerView(stream: stream, title: stream.title,
-                           resumeKey: "missy-\(stream.title)", waitForReady: false)
+                           resumeKey: resumeKeyFor(stream), waitForReady: false)
             }
         }
         .onAppear {
@@ -455,6 +458,19 @@ struct JarvisView: View {
             speech.speak(reply)
             if playing != nil { speech.autoRelisten = false }
         }
+    }
+
+    /// Resume key per title AND episode — the stream URL carries s/e for series.
+    private func resumeKeyFor(_ stream: API.Stream) -> String {
+        var s = "", e = ""
+        if let comps = URLComponents(string: stream.url) {
+            for item in comps.queryItems ?? [] {
+                if item.name == "s" { s = item.value ?? "" }
+                if item.name == "e" { e = item.value ?? "" }
+            }
+        }
+        let ep = (!s.isEmpty || !e.isEmpty) ? "-s\(s)e\(e)" : ""
+        return "missy-\(stream.title)\(ep)"
     }
 }
 
