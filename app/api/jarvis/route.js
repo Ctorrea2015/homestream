@@ -48,7 +48,7 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
   if (played?.name === "play_channel") {
     const title = titleFromCommand(command, toolCalls);
     try {
-      const movie = await runTool("play_movie", { title, type: "movie" }, cfg);
+      const movie = await runTool("play_movie", { title, type: "movie" }, cfg, command);
       toolCalls.push({ name: "play_movie", args: { title, type: "movie" }, result: movie });
       steps.push({ name: "play_movie", ok: !!movie.ok, detail: movie.error || "" });
       if (movie.ok && movie.streamUrl) played = { result: movie };
@@ -62,7 +62,7 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
     const title = titleFromCommand(command, toolCalls);
     if (title) {
       try {
-        const result = await runTool("play_movie", { title, type: "movie" }, cfg);
+        const result = await runTool("play_movie", { title, type: "movie" }, cfg, command);
         toolCalls.push({ name: "play_movie", args: { title, type: "movie" }, result });
         steps.push({ name: "play_movie", ok: !!result.ok, detail: result.error || "" });
         if (result.ok && result.streamUrl) played = { result };
@@ -177,7 +177,7 @@ export async function POST(request) {
         const responses = [];
         for (const c of calls) {
           console.log(`[jarvis] tool ${c.name} ${JSON.stringify(c.args || {}).slice(0, 160)}`);
-          const result = await runTool(c.name, c.args || {}, cfg);
+          const result = await runTool(c.name, c.args || {}, cfg, command);
           toolCalls.push({ name: c.name, args: c.args || {}, result });
           steps.push({ name: c.name, ok: !!result.ok, detail: result.error || result.output || "" });
           const p = {
@@ -215,7 +215,7 @@ export async function POST(request) {
         // Pass the assistant message (with tool_calls) back verbatim, then results.
         messages.push(out.rawMessage);
         for (const c of out.calls) {
-          const result = await runTool(c.name, c.args || {}, cfg);
+          const result = await runTool(c.name, c.args || {}, cfg, command);
           toolCalls.push({ name: c.name, args: c.args || {}, result });
           steps.push({ name: c.name, ok: !!result.ok, detail: result.error || result.output || "" });
           turnedCalls.push({ name: c.name, result });
