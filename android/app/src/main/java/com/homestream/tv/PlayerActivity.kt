@@ -64,7 +64,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onStop() {
-        try { unregisterReceiver(controlReceiver) } catch {}
+        try { unregisterReceiver(controlReceiver) } catch (_: Exception) {}
         super.onStop()
     }
 
