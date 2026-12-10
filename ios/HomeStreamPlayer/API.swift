@@ -44,6 +44,10 @@ struct API {
         let streamUrl: String
         var id: String { hash }
     }
+    func healthOK() async -> Bool {
+        guard let (_, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/rqbit/health")) else { return false }
+        return (res as? HTTPURLResponse)?.statusCode == 200
+    }
     func offlineMovies() async -> [OfflineMovie] {
         guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/offline")),
               (res as? HTTPURLResponse)?.statusCode == 200 else { return [] }

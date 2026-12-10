@@ -6,12 +6,22 @@ struct OfflineView: View {
     @State private var movies: [API.OfflineMovie] = []
     @State private var playing: API.Stream?
     @State private var loading = true
+    @State private var unreachable = false
 
     var body: some View {
         NavigationStack {
             Group {
                 if loading {
                     ProgressView("Checking Pi…")
+                } else if unreachable {
+                    VStack(spacing: 12) {
+                        Image(systemName: "wifi.slash").font(.system(size: 52))
+                        Text("Can't reach the Pi").font(.headline)
+                        Text("Turn on Tailscale (or connect to home Wi‑Fi) to see and play your kept movies — they're stored on the Pi, not the phone.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .padding(.horizontal, 40)
+                        Button("Retry") { Task { await load() } }.buttonStyle(.borderedProminent)
+                    }
                 } else if movies.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "arrow.down.to.line.circle").font(.system(size: 52))
@@ -62,7 +72,15 @@ struct OfflineView: View {
 
     func load() async {
         loading = true
-        movies = await API(base: settings.base).offlineMovies()
+        unreachable = false
+        let got = await API(base: settings.base).offlineMovies()
         loading = false
+        // Empty list could mean "no kept movies" OR "Pi unreachable" — check
+        // the health endpoint to tell them apart, so we don't spin forever.
+        if got.isEmpty {
+            let ok = await API(base: settings.base).healthOK()
+            if !ok { unreachable = true }
+        }
+        movies = got
     }
 }
