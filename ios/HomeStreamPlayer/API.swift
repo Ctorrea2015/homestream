@@ -203,9 +203,10 @@ struct API {
         let r = (try? JSONDecoder().decode(R.self, from: data))
         if code != 200 { return ("", [], nil, nil, nil, r?.error ?? "HTTP \(code)") }
         let lines = (r?.steps ?? []).map { s in "\(s.ok == true ? "✅" : "⚠️") \(s.name ?? "")\(s.detail.map { " — \($0)" } ?? "")" }
-        // Both play_movie (torrents) and play_channel (live TV) return streamUrls.
+        // play_movie (torrents), play_channel (live TV) and mystery_roulette
+        // all return streamUrls — roulette must open the player too.
         let played = (r?.toolCalls ?? []).first { t in
-            (t.name == "play_movie" || t.name == "play_channel") &&
+            (t.name == "play_movie" || t.name == "play_channel" || t.name == "mystery_roulette") &&
             t.result?.ok == true && (t.result?.streamUrl ?? "").isEmpty == false
         }
         let title = played?.result?.title ?? played?.result?.name
