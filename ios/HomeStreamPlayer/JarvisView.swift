@@ -69,10 +69,12 @@ struct JarvisView: View {
             // ONE stream: the URL from the single resolve. mpv's first-frame
             // signal keeps the spinner up until real video is rendered.
             if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
-                // Live channels are clean HLS from the Pi — Apple's native
-                // player handles it directly (VLCKit sat on a black screen).
-                NativeHLSPlayer(url: u)
-                    .ignoresSafeArea()
+                // VLCKit plays the channel's codecs (AC3 etc.) that AVPlayer
+                // rejects. Skip the Pi's 302 /m3u/play redirect and use the
+                // direct HLS endpoint so VLC doesn't stall on the redirect.
+                let direct = u.absoluteString.replacingOccurrences(of: "/api/iptv/m3u/play?", with: "/api/iptv/hls?")
+                let vlcURL = URL(string: direct) ?? u
+                IPTVVLCPlayerView(url: vlcURL, title: stream.title, channelURL: nil, settings: settings)
             } else {
                 // Include season/episode in the key so each episode has its
                 // own resume position (otherwise S01E01's position was applied
