@@ -10,6 +10,7 @@ struct IPTVView: View {
     @State private var loadError = ""
     @State private var playingIndex: Int? = nil
     @State private var showSources = false
+    @State private var fsFailed = false
 
     var body: some View {
         NavigationStack {
@@ -59,21 +60,30 @@ struct IPTVView: View {
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showSources) { SourcesView().onDisappear { Task { await load() } } }
+            .onChange(of: playingIndex) { _ in fsFailed = false }
             .fullScreenCover(item: Binding(
                 get: { playingIndex.map { IPTVPlay(id: $0) } },
                 set: { playingIndex = $0?.id }
             )) { item in
-                // VLC opens the channel's ORIGINAL stream URL directly — no Pi
-                // relay, no Node proxy (which stalled on live streams), no ffmpeg
-                // HLS segmentation. VLC handles buffering/reconnect itself.
+                // FFmpeg-based FSPlayer for ALL channels — same fast player
+                // Missy uses. VLC stays as a fallback if FSPlayer fails.
                 let ch = item.id >= 0 && item.id < channels.count ? channels[item.id] : nil
                 if let raw = ch?.url, let u = URL(string: raw) {
-                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV", channelURL: raw, settings: settings)
-                        .ignoresSafeArea()
+                    if fsFailed {
+                        IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV", channelURL: raw, settings: settings)
+                            .ignoresSafeArea()
+                    } else {
+                        FSLivePlayerView(url: u, isPaused: .constant(false), failed: $fsFailed)
+                            .ignoresSafeArea()
+                    }
                 } else if let u = URL(string: "\(settings.serverURL)/api/iptv/m3u/play?raw=1&index=\(item.id)") {
-                    // Fallback to the Pi proxy only if the channel has no direct URL.
-                    IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV", channelURL: nil, settings: settings)
-                        .ignoresSafeArea()
+                    if fsFailed {
+                        IPTVVLCPlayerView(url: u, title: ch?.name ?? "Live TV", channelURL: nil, settings: settings)
+                            .ignoresSafeArea()
+                    } else {
+                        FSLivePlayerView(url: u, isPaused: .constant(false), failed: $fsFailed)
+                            .ignoresSafeArea()
+                    }
                 }
             }
         }
