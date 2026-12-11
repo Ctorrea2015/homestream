@@ -14,6 +14,9 @@ struct SettingsView: View {
                     Button("Test & Save") { Task { await test() } }
                     if !status.isEmpty { Text(status).font(.caption) }
                 }
+                Section("Devices") {
+                    NavigationLink("Connect Fire TV") { DeviceConnectView() }
+                }
                 Section("About") {
                     Text("Plays torrent streams directly from your server with native MKV/HEVC decode — no server-side conversion. Point it at the LAN or Tailscale address; both work.")
                         .font(.caption).foregroundStyle(.secondary)

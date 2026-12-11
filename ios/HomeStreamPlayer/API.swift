@@ -44,6 +44,26 @@ struct API {
         let streamUrl: String
         var id: String { hash }
     }
+    struct DeviceScan: Decodable { let ok: Bool?; let devices: [Device]?; struct Device: Decodable { let host: String; let name: String? } }
+    func scanDevices() async -> [String] {
+        guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/devices/scan")),
+              (res as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONDecoder().decode(DeviceScan.self, from: data) else { return [] }
+        return (j.devices ?? []).map { $0.host }
+    }
+    struct ConnectResult { let ok: Bool; let error: String }
+    func connectDevice(_ host: String) async -> ConnectResult {
+        var req = URLRequest(url: base.appendingPathComponent("/api/devices/connect"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["host": host])
+        guard let (data, res) = try? await URLSession.shared.data(for: req) else { return ConnectResult(ok: false, error: "No response") }
+        struct R: Decodable { let ok: Bool?; let error: String? }
+        let j = try? JSONDecoder().decode(R.self, from: data)
+        if (res as? HTTPURLResponse)?.statusCode == 200, j?.ok == true { return ConnectResult(ok: true, error: "") }
+        return ConnectResult(ok: false, error: j?.error ?? "HTTP \((res as? HTTPURLResponse)?.statusCode ?? 0)")
+    }
+
     func healthOK() async -> Bool {
         guard let (_, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/rqbit/health")) else { return false }
         return (res as? HTTPURLResponse)?.statusCode == 200
