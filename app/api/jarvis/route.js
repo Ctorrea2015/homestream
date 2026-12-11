@@ -44,7 +44,7 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
   if (toolCalls.some((t) => t.name === "firetv_play" && t.result?.ok &&
       /\/(api\/torrent\/stream|api\/iptv\/)/i.test(String(t.args?.streamUrl || "")))) return;
   let played = toolCalls.find((t) =>
-    (t.name === "play_movie" || t.name === "play_channel") && t.result?.ok && t.result?.streamUrl);
+    (t.name === "play_movie" || t.name === "play_channel" || t.name === "play_team") && t.result?.ok && t.result?.streamUrl);
   // Small models call play_channel for MOVIE titles ("play Madagascar on the
   // firestick" → a 24/7 movie channel). A generic IPTV channel is never the
   // right target for a title request — resolve the actual movie instead.
