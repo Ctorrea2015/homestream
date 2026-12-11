@@ -22,6 +22,28 @@ const SYSTEM_PROMPT =
 // trusting the model to chain the two tools.
 const TV_CUE = /\b(on|to|onto|for)\s+(the\s+)?(tv|telly|television|fire\s?tv|fire\s?stick|firestick|big\s+screen)\b|\bcast\b|\bfire\s?stick\b/i;
 
+// "open Netflix / YouTube / Plex on the Fire TV" must launch the APP, not
+// send a media key. Small local models routinely call firetv_control "play".
+const APP_CUE = /\b(open|launch|start|go to|switch to)\s+(netflix|youtube|plex|vlc|hulu|disney|disney\+|prime|prime video|homestream)\b/i;
+async function ensureFireTVApp(command, toolCalls, steps, cfg) {
+  if (!APP_CUE.test(String(command || ""))) return;
+  if (toolCalls.some((t) => t.name === "firetv_app" && t.result?.ok)) return;
+  const m = APP_CUE.exec(String(command || ""));
+  const raw = (m?.[2] || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const app = raw === "disneyplus" ? "disney" : raw === "primevideo" ? "prime" : raw;
+  if (!app) return;
+  try {
+    const result = await runTool("firetv_app", { app }, cfg);
+    toolCalls.push({ name: "firetv_app", args: { app }, result });
+    steps.push({ name: "firetv_app", ok: !!result.ok, detail: result.error || result.output || "" });
+    console.log(`[jarvis] enforced firetv_app ${app} (${result.ok ? "ok" : "failed"})`);
+  } catch (e) {
+    const result = { ok: false, error: String(e?.message || e).slice(0, 120) };
+    toolCalls.push({ name: "firetv_app", args: { app }, result });
+    steps.push({ name: "firetv_app", ok: false, detail: result.error });
+  }
+}
+
 // Pull a title out of a spoken command when the model skipped play_movie.
 function titleFromCommand(command, toolCalls) {
   const fake = toolCalls.find((t) => t.name === "firetv_play" && t.args?.title);
@@ -171,7 +193,9 @@ export async function POST(request) {
         }));
         const text = parts.filter((p) => p.text).map((p) => p.text).join("\n").trim();
         if (!calls.length) {
-          await ensureFireTV(command, toolCalls, steps, cfg);
+          await ensureFireTVApp(command, toolCalls, steps, cfg);
+          await ensureFireTVApp(command, toolCalls, steps, cfg);
+        await ensureFireTV(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (gemini)`);
           const rouletteReply = toolCalls.find((t) => t.result?.roulette && t.result?.reply)?.result.reply;
           return NextResponse.json({ ok: true, reply: rouletteReply || text || "Done.", steps, toolCalls, provider: "gemini" });
@@ -193,6 +217,7 @@ export async function POST(request) {
         contents.push({ role: "user", parts: responses });
       }
       if (!geminiFailedQuota) {
+        await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         return NextResponse.json({ ok: true, reply: "I ran your request but hit the step limit.", steps, toolCalls, provider: "gemini" });
       }
@@ -210,7 +235,9 @@ export async function POST(request) {
       for (let turn = 0; turn < 6; turn++) {
         const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
         if (out.text && !out.calls.length) {
-          await ensureFireTV(command, toolCalls, steps, cfg);
+          await ensureFireTVApp(command, toolCalls, steps, cfg);
+          await ensureFireTVApp(command, toolCalls, steps, cfg);
+        await ensureFireTV(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (ollama)`);
           return NextResponse.json({ ok: true, reply: out.text, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
@@ -240,7 +267,9 @@ export async function POST(request) {
             : hit.name === "firetv_play"
               ? `Alright, ${title || "it"} is on the TV. Try not to bore me.`
               : `Alright, we're watching ${title || "it"}. Don't complain to me if you get bored.`;
-          await ensureFireTV(command, toolCalls, steps, cfg);
+          await ensureFireTVApp(command, toolCalls, steps, cfg);
+          await ensureFireTVApp(command, toolCalls, steps, cfg);
+        await ensureFireTV(command, toolCalls, steps, cfg);
           return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
       }
