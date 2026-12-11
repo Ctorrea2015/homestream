@@ -52,11 +52,11 @@ struct API {
         return (j.devices ?? []).map { $0.host }
     }
     struct ConnectResult { let ok: Bool; let error: String }
-    func connectDevice(_ host: String) async -> ConnectResult {
+    func connectDevice(_ host: String, name: String = "") async -> ConnectResult {
         var req = URLRequest(url: base.appendingPathComponent("/api/devices/connect"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["host": host])
+        req.httpBody = try? JSONEncoder().encode(["host": host, "name": name])
         guard let (data, res) = try? await URLSession.shared.data(for: req) else { return ConnectResult(ok: false, error: "No response") }
         struct R: Decodable { let ok: Bool?; let error: String? }
         let j = try? JSONDecoder().decode(R.self, from: data)

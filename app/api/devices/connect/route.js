@@ -23,6 +23,7 @@ function run(cmd, args, ms) {
 export async function POST(request) {
   const b = await request.json().catch(() => ({}));
   const host = String(b?.host || "").trim();
+  const name = String(b?.name || "").trim();
   if (!/^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(host)) {
     return NextResponse.json({ error: "Invalid host (use IP:port)" }, { status: 400 });
   }
@@ -42,7 +43,11 @@ export async function POST(request) {
   if (!new RegExp(host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+device").test(list.output)) {
     return NextResponse.json({ ok: false, error: `Device offline: ${list.output.slice(0, 160)}`, status: 502 });
   }
-  cfg.firetv = { ...(cfg.firetv || {}), enabled: true, host, adbPath, package: cfg.firetv?.package || "com.homestream.tv" };
+  cfg.firetv = {
+    ...(cfg.firetv || {}), enabled: true, host, adbPath,
+    devices: { ...(cfg.firetv?.devices || {}), ...(name ? { [name]: host } : {}) },
+    package: cfg.firetv?.package || "com.homestream.tv",
+  };
   await fs.writeFile(CFG, JSON.stringify(cfg, null, 2));
   return NextResponse.json({ ok: true, host, output: r.output });
 }

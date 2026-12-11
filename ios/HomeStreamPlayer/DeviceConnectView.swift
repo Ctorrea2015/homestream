@@ -7,9 +7,14 @@ struct DeviceConnectView: View {
     @State private var scanning = false
     @State private var message = ""
     @State private var connecting: String?
+    @State private var deviceName = ""
 
     var body: some View {
         List {
+            Section("Name this device") {
+                TextField("living room or bedroom", text: $deviceName)
+                    .autocapitalization(.none).disableAutocorrection(true)
+            }
             Section {
                 Button { Task { await scan() } } label: {
                     if scanning { ProgressView() } else { Label("Scan for Fire TV", systemImage: "magnifyingglass") }
@@ -57,7 +62,7 @@ struct DeviceConnectView: View {
 
     func connect(_ host: String) async {
         connecting = host; message = ""
-        let r = await API(base: settings.base).connectDevice(host)
+        let r = await API(base: settings.base).connectDevice(host, name: deviceName)
         connecting = nil
         message = r.ok ? "✅ Connected — Missy can now control this Fire TV." : "❌ \(r.error)"
     }
