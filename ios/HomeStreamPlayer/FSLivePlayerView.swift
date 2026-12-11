@@ -89,9 +89,11 @@ struct FSLivePlayerView: UIViewRepresentable {
                 })
             }
 
+            // ONLY genuine codec/decoder failures fall back to VLC.
+            // FSPlayerDidFinish fires on normal live-stream segment gaps —
+            // treating it as fatal switched ESPN to VLC mid-play.
             let fatal: [Notification.Name] = [
                 .FSPlayerNoCodecFound,
-                .FSPlayerDidFinish,
                 .FSPlayerVideoDecoderFatal,
             ]
             for name in fatal {
