@@ -103,17 +103,23 @@ struct FSLivePlayerView: UIViewRepresentable {
                 guard self.retries < 20 else { self.failed.wrappedValue = true; return }
                 self.retries += 1
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                    p.shutdownSync(false)
                     let options = FSOptions.byDefault()
                     options.setPlayerOptionIntValue(1, forKey: "infbuf")
                     options.setPlayerOptionIntValue(1, forKey: "framedrop")
                     let fresh = FSPlayer(content: url.absoluteString, options: options)
                     fresh.shouldAutoplay = true
                     guard let video = fresh.view as? UIView else { return }
-                    video.frame = p.view?.frame ?? .zero
+                    let container = p.view?.superview
+                    video.frame = p.view?.frame ?? container?.bounds ?? .zero
                     video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                    p.view?.superview?.insertSubview(video, at: 0)
+                    // Remove the old frozen view BEFORE adding the new one —
+                    // leaving both stacked showed a stale frame that looked
+                    // permanently paused while audio was silent.
+                    p.view?.removeFromSuperview()
+                    p.shutdownSync(false)
+                    container?.insertSubview(video, at: 0)
                     self.player = fresh
+                    self.isPaused.wrappedValue = false
                     self.spinner?.startAnimating()
                     fresh.prepareToPlay()
                 }
