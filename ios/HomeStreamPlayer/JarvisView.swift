@@ -69,7 +69,10 @@ struct JarvisView: View {
             // ONE stream: the URL from the single resolve. mpv's first-frame
             // signal keeps the spinner up until real video is rendered.
             if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
-                IPTVVLCPlayerView(url: u, title: stream.title, channelURL: nil, settings: settings)
+                // Live channels are clean HLS from the Pi — Apple's native
+                // player handles it directly (VLCKit sat on a black screen).
+                NativeHLSPlayer(url: u)
+                    .ignoresSafeArea()
             } else {
                 // Include season/episode in the key so each episode has its
                 // own resume position (otherwise S01E01's position was applied
