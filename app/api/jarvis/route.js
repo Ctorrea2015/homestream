@@ -27,7 +27,7 @@ const TV_CUE = /\b(on|to|onto|for)\s+(the\s+)?(tv|telly|television|fire\s?tv|fir
 const APP_CUE = /\b(open|launch|start|go to|switch to)\s+(netflix|youtube|plex|vlc|hulu|disney|disney\+|prime|prime video|homestream)\b/i;
 async function ensureFireTVApp(command, toolCalls, steps, cfg) {
   if (!APP_CUE.test(String(command || ""))) return;
-  if (toolCalls.some((t) => t.name === "firetv_app" && t.result?.ok)) return;
+  if (toolCalls.some((t) => t.name === "firetv_app")) return; // already tried — no duplicate launches
   const m = APP_CUE.exec(String(command || ""));
   const raw = (m?.[2] || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const app = raw === "disneyplus" ? "disney" : raw === "primevideo" ? "prime" : raw;
