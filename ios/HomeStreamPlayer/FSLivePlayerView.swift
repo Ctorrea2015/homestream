@@ -26,16 +26,17 @@ struct FSLivePlayerView: UIViewRepresentable {
         spinner.startAnimating()
         context.coordinator.spinner = spinner
 
-        let options = FSOptions.optionsByDefault()
-        options?.setPlayerOptionIntValue(1, forKey: "infbuf")
-        options?.setPlayerOptionIntValue(1, forKey: "framedrop")
+        let options = FSOptions.byDefault()
+        options.setPlayerOptionIntValue(1, forKey: "infbuf")
+        options.setPlayerOptionIntValue(1, forKey: "framedrop")
         let player = FSPlayer(content: url.absoluteString, options: options)
         player.shouldAutoplay = true
 
-        let video = player.view
-        video.frame = container.bounds
-        video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        container.insertSubview(video, belowSubview: spinner)
+        if let video = player.view as? UIView {
+            video.frame = container.bounds
+            video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            container.insertSubview(video, belowSubview: spinner)
+        }
 
         context.coordinator.player = player
         context.coordinator.observeNotifications()
@@ -46,8 +47,8 @@ struct FSLivePlayerView: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         guard let p = context.coordinator.player else { return }
         if isPaused {
-            if p.isPlaying { p.pause() }
-        } else if !p.isPlaying {
+            if p.isPlaying() { p.pause() }
+        } else if !p.isPlaying() {
             p.play()
         }
     }
@@ -72,13 +73,13 @@ struct FSLivePlayerView: UIViewRepresentable {
         }
 
         func observeNotifications() {
-            let names = [
-                FSPlayerFirstVideoFrameRenderedNotification,
-                FSPlayerFirstVideoFrameDecodedNotification,
+            let ready: [Notification.Name] = [
+                .FSPlayerFirstVideoFrameRendered,
+                .FSPlayerFirstVideoFrameDecoded,
             ]
-            for name in names {
+            for name in ready {
                 observers.append(NotificationCenter.default.addObserver(
-                    forName: Notification.Name(rawValue: name), object: nil, queue: .main
+                    forName: name, object: nil, queue: .main
                 ) { [weak self] _ in
                     guard let self = self else { return }
                     self.spinner?.stopAnimating()
@@ -88,21 +89,16 @@ struct FSLivePlayerView: UIViewRepresentable {
                 })
             }
 
-            let fatal = [
-                FSPlayerNoCodecFoundNotification,
-                FSPlayerDidFinishNotification,
-                FSPlayerVideoDecoderFatalNotification,
+            let fatal: [Notification.Name] = [
+                .FSPlayerNoCodecFound,
+                .FSPlayerDidFinish,
+                .FSPlayerVideoDecoderFatal,
             ]
             for name in fatal {
                 observers.append(NotificationCenter.default.addObserver(
-                    forName: Notification.Name(rawValue: name), object: nil, queue: .main
-                ) { [weak self] note in
-                    guard let self = self else { return }
-                    // A normal user exit shouldn't trigger fallback mid-view;
-                    // codec/decoder failures and playback errors should.
-                    if let reason = note.userInfo?[FSPlayerDidFinishReasonUserInfoKey] as? NSNumber,
-                       reason.intValue == 0 { return } // playback ended normally
-                    self.failed.wrappedValue = true
+                    forName: name, object: nil, queue: .main
+                ) { [weak self] _ in
+                    self?.failed.wrappedValue = true
                 })
             }
         }
