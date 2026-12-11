@@ -10,7 +10,7 @@ struct IPTVVLCPlayer: UIViewRepresentable {
     @Binding var isPaused: Bool
     @Binding var seekBy: Double   // seconds to jump; 0 = no pending seek
 
-    func makeCoordinator() -> Coordinator { Coordinator(isPaused: $isPaused) }
+    func makeCoordinator() -> Coordinator { Coordinator(isPaused: $isPaused, url: url) }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -46,10 +46,26 @@ struct IPTVVLCPlayer: UIViewRepresentable {
     final class Coordinator: NSObject, VLCMediaPlayerDelegate {
         var player: VLCMediaPlayer?
         var isPaused: Binding<Bool>
-        init(isPaused: Binding<Bool>) { self.isPaused = isPaused }
+        let url: URL
+        var recoveries = 0
+        var destroyed = false
+        init(isPaused: Binding<Bool>, url: URL) { self.isPaused = isPaused; self.url = url }
+
         func mediaPlayerStateChanged(_ notification: Notification) {
             guard let p = player else { return }
-            if p.state == .ended || p.state == .error { /* keep view; user closes manually */ }
+            // Live HLS discontinuities/stalls make VLC fire .ended or .error
+            // and STAY paused. For live TV, reopening at the live edge is the
+            // right recovery (unlike movies, where it caused rewind issues).
+            if (p.state == .ended || p.state == .error), !destroyed, recoveries < 3,
+               !isPaused.wrappedValue {
+                recoveries += 1
+                let delay = Double(recoveries) * 1.5
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self = self, !self.destroyed, let p = self.player else { return }
+                    p.media = VLCMedia(url: self.url)
+                    p.play()
+                }
+            }
         }
     }
 }
