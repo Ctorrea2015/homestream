@@ -13,6 +13,7 @@ struct JarvisView: View {
     @State private var busy = false
     @State private var autoSpeak = true
     @State private var playing: API.Stream?
+    @State private var liveFailed = false
     @State private var activeStream: API.Stream?
     @State private var engineName = "HomeStream"
     @State private var voiceHandled = false
@@ -69,12 +70,15 @@ struct JarvisView: View {
             // ONE stream: the URL from the single resolve. mpv's first-frame
             // signal keeps the spinner up until real video is rendered.
             if stream.url.contains("/api/iptv/"), let u = stream.streamURL {
-                // VLCKit plays the channel's codecs (AC3 etc.) that AVPlayer
-                // rejects. Skip the Pi's 302 /m3u/play redirect and use the
-                // direct HLS endpoint so VLC doesn't stall on the redirect.
-                let direct = u.absoluteString.replacingOccurrences(of: "/api/iptv/m3u/play?", with: "/api/iptv/hls?")
-                let vlcURL = URL(string: direct) ?? u
-                IPTVVLCPlayerView(url: vlcURL, title: stream.title, channelURL: nil, settings: settings)
+                if liveFailed {
+                    // FFmpeg player failed — VLCKit is the fallback.
+                    let direct = u.absoluteString.replacingOccurrences(of: "/api/iptv/m3u/play?", with: "/api/iptv/hls?")
+                    IPTVVLCPlayerView(url: URL(string: direct) ?? u, title: stream.title,
+                                      channelURL: nil, settings: settings)
+                } else {
+                    FSLivePlayerView(url: u, isPaused: .constant(false), failed: $liveFailed)
+                        .ignoresSafeArea()
+                }
             } else {
                 // Include season/episode in the key so each episode has its
                 // own resume position (otherwise S01E01's position was applied
@@ -94,6 +98,7 @@ struct JarvisView: View {
             refreshStats()
         }
         .onChange(of: playing != nil) { active in
+            if !active { liveFailed = false }
             if active {
                 speech.autoRelisten = false
                 if speech.listening { speech.stopListening() }
@@ -447,6 +452,7 @@ struct JarvisView: View {
             let stream = API.Stream(title: title, url: u.absoluteString, behaviorHints: nil)
             engineName = result.engine ?? "HomeStream"
             activeStream = stream
+            liveFailed = false
             playing = stream                 // sheet appears immediately
             steps.append("▶ Playing on this iPhone")
 

@@ -11,6 +11,9 @@ packages:
   MPVKit:
     url: https://github.com/mpvkit/MPVKit.git
     revision: 98c3453e252922e3136422da3fbb2e341ed9edc8
+  FSPlayer:
+    url: https://github.com/debugly/fsplayer-spm.git
+    revision: 37aab42913e0f3ef5f0cdb293caab10b5e48c4f3
 targets:
   HomeStreamPlayer:
     type: application
@@ -18,6 +21,8 @@ targets:
     dependencies:
       - package: MPVKit
         product: MPVKit
+      - package: FSPlayer
+        product: FSPlayer
     sources:
       - path: HomeStreamPlayer
     settings:
