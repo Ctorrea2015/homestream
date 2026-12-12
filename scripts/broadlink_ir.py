@@ -2,24 +2,30 @@
 """BroadLink IR sender for HomeStream Jarvis.
 
 Usage:
-  python3 broadlink_ir.py on     # send the stored POWER ON IR code
-  python3 broadlink_ir.py off    # send the stored POWER OFF IR code
-  python3 broadlink_ir.py learn on    # learn + store the ON code (hold remote)
-  python3 broadlink_ir.py learn off   # learn + store the OFF code
+  python3 broadlink_ir.py on          # projector POWER ON
+  python3 broadlink_ir.py off         # projector POWER OFF
+  python3 broadlink_ir.py volup       # TV volume up
+  python3 broadlink_ir.py voldown     # TV volume down
+  python3 broadlink_ir.py mute        # TV mute
+  python3 broadlink_ir.py learn on    # learn + store a code (repeat for any action)
 
-Config: .data/broadlink.json (created by 'learn' or by hand):
+Config: .data/broadlink.json
   {
     "host": "192.168.68.XX",
-    "codes": { "on": "<base64 learned code>", "off": "<base64 learned code>" }
+    "codes": {
+      "on": "<base64>", "off": "<base64>",
+      "volup": "<base64>", "voldown": "<base64>", "mute": "<base64>"
+    }
   }
 """
+import base64
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parent.parent / ".data" / "broadlink.json"
+ACTIONS = ("on", "off", "volup", "voldown", "mute")
 
 
 def load_config():
@@ -44,7 +50,6 @@ def get_device(cfg):
     if not host:
         print("ERROR: no 'host' in broadlink.json — set your BroadLink IP", file=sys.stderr)
         sys.exit(2)
-    # Discover the device by IP (single device assumed)
     devices = broadlink.discover(timeout=5)
     dev = next((d for d in devices if getattr(d, "host", [None])[0] == host), None)
     if dev is None and devices:
@@ -62,7 +67,6 @@ def send(action):
     if not code:
         print(f"ERROR: no '{action}' IR code stored — run 'python3 scripts/broadlink_ir.py learn {action}'", file=sys.stderr)
         sys.exit(2)
-    import base64
     dev = get_device(cfg)
     dev.send_data(base64.b64decode(code))
     print(f"sent {action} IR code")
@@ -73,7 +77,6 @@ def learn(action):
     dev = get_device(cfg)
     print(f"Learning '{action}' — point your remote at the BroadLink and press the button now...")
     dev.enter_learning()
-    import base64
     for _ in range(30):
         time.sleep(1)
         data = dev.check_data()
@@ -88,9 +91,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] in ("on", "off"):
+    if len(args) == 1 and args[0] in ACTIONS:
         send(args[0])
-    elif len(args) == 2 and args[0] == "learn" and args[1] in ("on", "off"):
+    elif len(args) == 2 and args[0] == "learn" and args[1] in ACTIONS:
         learn(args[1])
     else:
         print(__doc__)

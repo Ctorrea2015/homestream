@@ -26,7 +26,7 @@ sudo systemctl daemon-reload && sudo systemctl restart homestream
 
 Check: `curl -s http://127.0.0.1:3000/api/jarvis` → `"configured": true`
 
-## 2. BroadLink IR blaster (projector on/off) — optional
+## 2. BroadLink IR blaster (projector power + Samsung TV volume) — optional
 
 ```bash
 sudo apt install -y python3-pip
@@ -35,15 +35,30 @@ cp ~/homestream/.data/jarvis.json.example ~/homestream/.data/jarvis.json
 nano ~/homestream/.data/jarvis.json   # set broadlink.host to your IR blaster IP, enabled:true
 ```
 
-Learn the two remote buttons (point remote at the blaster when prompted):
+Create `.data/broadlink.json` with the blaster's IP:
+```json
+{ "host": "192.168.68.XX", "codes": {} }
+```
+Find the IP with: `python3 -c "import broadlink; print(broadlink.discover(timeout=5))"`
+
+Learn the buttons (point the correct remote at the blaster when prompted):
 ```bash
 cd ~/homestream
-python3 scripts/broadlink_ir.py learn on
-python3 scripts/broadlink_ir.py learn off
-python3 scripts/broadlink_ir.py on     # test
+python3 scripts/broadlink_ir.py learn on       # projector ON
+python3 scripts/broadlink_ir.py learn off      # projector OFF
+python3 scripts/broadlink_ir.py learn volup    # Samsung TV volume up
+python3 scripts/broadlink_ir.py learn voldown  # Samsung TV volume down
+python3 scripts/broadlink_ir.py learn mute     # Samsung TV mute
+python3 scripts/broadlink_ir.py volup          # test
 ```
 
-The learned codes are stored in `.data/broadlink.json`.
+Then enable it in `.data/jarvis.json`:
+```json
+"broadlink": { "enabled": true }
+```
+Restart: `sudo systemctl restart homestream`
+
+Codes are stored in `.data/broadlink.json`. Missy now uses IR for "volume up/down/mute on the TV" instead of ADB keys.
 
 ## 3. Fire TV via ADB — optional
 
