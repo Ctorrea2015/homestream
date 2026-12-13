@@ -20,6 +20,7 @@ Config: .data/broadlink.json
 """
 import base64
 import json
+import struct
 import sys
 import time
 from pathlib import Path
@@ -61,6 +62,51 @@ def get_device(cfg):
     return dev
 
 
+def nec_code(address, command):
+    """Build a BroadLink IR packet for a NEC (38kHz) frame.
+
+    BroadLink stores IR as: 2-byte header + little-endian uint16 durations
+    in ~32us units, alternating mark/space, ending with a final mark.
+    """
+    unit = 32
+    def us(n): return int(round(n / unit))
+
+    bits = []
+    value = (address & 0xFF) | ((~address & 0xFF) << 8) | \
+            (command & 0xFF) | ((~command & 0xFF) << 24)
+    for i in range(32):
+        bits.append((value >> i) & 1)
+
+    # NEC: 9ms mark, 4.5ms space, 32 bits (560us mark + 560/1690us space),
+    # final 560us mark.
+    timings = [9000, 4500]
+    for bit in bits:
+        timings += [560, 560 if bit else 1690]
+    timings += [560]
+
+    data = struct.pack('<H', 0)  # BroadLink IR header
+    for t in timings:
+        data += struct.pack('<H', us(t))
+    return base64.b64encode(data).decode()
+
+
+# Community-captured HY300 / HY300Pro codes (vogello/hy300_pilot_codes).
+# On/Off is a toggle; the same code powers on and off.
+HY300 = {
+    'on': (0x01, 0x40), 'off': (0x01, 0x40),
+    'volup': (0x01, 0x18), 'voldown': (0x01, 0x10), 'mute': (0x01, 0x41),
+}
+
+
+def preset_hy300():
+    """Store generated HY300 codes without needing the physical remote."""
+    cfg = load_config()
+    for action, (addr, cmd) in HY300.items():
+        cfg.setdefault('codes', {})[action] = nec_code(addr, cmd)
+    save_config(cfg)
+    print(f"stored {len(HY300)} generated HY300 codes in {CONFIG}")
+
+
 def send(action):
     cfg = load_config()
     code = cfg.get("codes", {}).get(action)
@@ -91,7 +137,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] in ACTIONS:
+    if len(args) == 1 and args[0] == "preset-hy300":
+        preset_hy300()
+    elif len(args) == 1 and args[0] in ACTIONS:
         send(args[0])
     elif len(args) == 2 and args[0] == "learn" and args[1] in ACTIONS:
         learn(args[1])
