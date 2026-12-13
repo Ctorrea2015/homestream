@@ -110,6 +110,20 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
   }
 }
 
+// The local 1.5B model can't reliably tell a state REPORT from a power
+// REQUEST. Handle "the projector is on/off" deterministically, before the
+// model runs, so Missy's toggle tracking stays in sync.
+async function handleProjectorReport(command, toolCalls, steps, cfg) {
+  const m = /\b(?:projector|it)(?:\s+(?:is|already|currently)|'s)\s+(on|off)\b|\b(?:sync|set|mark)\s+(?:the\s+)?projector(?:\s+state)?\s+(?:to\s+)?(on|off)\b/i.exec(String(command || ""));
+  if (!m) return false;
+  const action = (m[1] || m[2]).toLowerCase();
+  const result = await runTool("projector_sync", { action }, cfg);
+  toolCalls.push({ name: "projector_sync", args: { action }, result });
+  steps.push({ name: "projector_sync", ok: !!result.ok, detail: result.output || "" });
+  console.log(`[jarvis] synced projector state to ${action}`);
+  return true;
+}
+
 /**
  * POST /api/jarvis  { command: "Jarvis, play Fear Factor" }
  *
@@ -126,12 +140,19 @@ export async function POST(request) {
   if (!command) return NextResponse.json({ error: "Provide a command" }, { status: 400 });
 
   const cfg = await jarvisConfig();
+  const toolCalls = [];
+  const steps = [];
+  // Deterministic state-report sync — must run before the model, which can't
+  // reliably distinguish "the projector is off" from a power request.
+  if (await handleProjectorReport(command, toolCalls, steps, cfg)) {
+    return NextResponse.json({
+      ok: true, reply: "Noted. I'll keep track.", steps, toolCalls, provider: "sync",
+    });
+  }
   // Build stream URLs for the device that asked (Tailscale IP for iPhone,
   // LAN IP for TV) — never 127.0.0.1, which the client can't reach.
   const reqHost = request.headers.get("host") || "";
   if (reqHost) cfg.serverBase = `http://${reqHost}`;
-  const toolCalls = [];
-  const steps = [];
 
   // Shared state below is used by both providers.
   // ollama.only in .data/jarvis.json skips Gemini entirely — fully local,
