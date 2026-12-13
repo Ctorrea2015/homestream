@@ -55,6 +55,38 @@ def lirc_to_broadlink(pulses):
     return base64.b64encode(packet).decode()
 
 
+def nec_frame(value):
+    """Broadlink packet for a 32-bit NEC frame (LSB transmitted first)."""
+    pulses = [9000, 4500]
+    for i in range(32):
+        pulses += [560, 560 if (value >> i) & 1 else 1690]
+    pulses += [560]
+    return lirc_to_broadlink(pulses)
+
+
+# Conflicting community captures for HY300 clones. try-power sends each with
+# a pause so the user can see which one actually works on their hardware.
+POWER_CANDIDATES = {
+    "captured-raw": HY300_RAW["on"].split(),
+    "arduino-EB14FF00": nec_frame(0xEB14FF00),
+    "flipper-A01-C40": nec_frame(0x01FE40BF),
+    "generic-A00-C45": nec_frame(0x00FF45BA),
+}
+POWER_CANDIDATES = {k: (lirc_to_broadlink(v) if isinstance(v, list) else v)
+                    for k, v in POWER_CANDIDATES.items()}
+
+
+def try_power():
+    """Send each known HY300 power candidate with a pause between them."""
+    cfg = load_config()
+    dev = get_device(cfg)
+    for name, code in POWER_CANDIDATES.items():
+        print(f"sending POWER candidate: {name}")
+        dev.send_data(base64.b64decode(code))
+        time.sleep(4)
+    print("done — tell me which number turned the projector on")
+
+
 def preset_hy300():
     cfg = load_config()
     for action, raw in HY300_RAW.items():
@@ -126,7 +158,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] == "preset-hy300":
+    if len(args) == 1 and args[0] == "try-power":
+        try_power()
+    elif len(args) == 1 and args[0] == "preset-hy300":
         preset_hy300()
     elif len(args) == 1 and args[0] in ACTIONS:
         send(args[0])
