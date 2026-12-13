@@ -79,6 +79,19 @@ POWER_CANDIDATES = {k: (lirc_to_broadlink(v) if isinstance(v, list) else v)
                     for k, v in POWER_CANDIDATES.items()}
 
 
+def brute_power(address=0x01, delay=0.5):
+    """Try every NEC command for an address, printing each number."""
+    cfg = load_config()
+    dev = get_device(cfg)
+    addr = int(address, 0) if isinstance(address, str) else address
+    for cmd in range(256):
+        code = nec_frame(addr, cmd)
+        print(f"addr=0x{addr:02X} cmd={cmd:3d}", flush=True)
+        dev.send_data(base64.b64decode(code))
+        time.sleep(delay)
+    print("done — tell me the cmd number when the projector turned on", flush=True)
+
+
 def try_power():
     """Send each known HY300 power candidate with a pause between them."""
     cfg = load_config()
@@ -161,7 +174,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] == "try-power":
+    if len(args) in (1, 2) and args[0] == "brute":
+        brute_power(args[1] if len(args) == 2 else 0x01)
+    elif len(args) == 1 and args[0] == "try-power":
         try_power()
     elif len(args) == 1 and args[0] == "preset-hy300":
         preset_hy300()
