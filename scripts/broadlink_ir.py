@@ -147,9 +147,11 @@ def try_power():
     print("done — tell me which number turned the projector on")
 
 
-# Exact base64 power code the user found online and confirmed format-valid.
+# Exact base64 power code the user found online and confirmed by running it
+# directly. NOTE: 75 bytes — do NOT add an extra ISEh segment (that makes a
+# corrupted 78-byte packet that the projector ignores).
 ONLINE_POWER = (
-    "JgBHAAABJ5MSEhISEhISEhISEhISEhISEhISEjcSNxI3EjcSNxI3EjcSNx"
+    "JgBHAAABJ5MSEhISEhISEhISEhISEhISEjcSNxI3EjcSNxI3EjcSNx"
     "ISEhISNxISEjcSEhISEhISNxI3EhISNxISEjcSNxI3Eg0F"
 )
 
