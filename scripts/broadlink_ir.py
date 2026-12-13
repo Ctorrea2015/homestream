@@ -92,6 +92,23 @@ def brute_power(address=0x01, delay=0.5):
     print("done — tell me the cmd number when the projector turned on", flush=True)
 
 
+def set_code(action, code):
+    """Store an exact BroadLink base64 code you found online."""
+    if action not in ACTIONS:
+        print(f"ERROR: action must be one of {', '.join(ACTIONS)}", file=sys.stderr)
+        sys.exit(2)
+    code = "".join(str(code).split())  # remove line breaks/spaces
+    try:
+        base64.b64decode(code, validate=True)
+    except Exception:
+        print("ERROR: code is not valid base64", file=sys.stderr)
+        sys.exit(2)
+    cfg = load_config()
+    cfg.setdefault("codes", {})[action] = code
+    save_config(cfg)
+    print(f"stored {action} code in {CONFIG}")
+
+
 def self_learn(action="on"):
     """Capture the app's own working code by learning while the app transmits."""
     cfg = load_config()
@@ -211,7 +228,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] == "preset-arduino":
+    if len(args) == 3 and args[0] == "set-code":
+        set_code(args[1], args[2])
+    elif len(args) == 1 and args[0] == "preset-arduino":
         preset_arduino()
     elif len(args) in (1, 2) and args[0] == "self-learn":
         self_learn(args[1] if len(args) == 2 else "on")
