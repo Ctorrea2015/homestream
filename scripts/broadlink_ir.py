@@ -130,6 +130,16 @@ def try_power():
     print("done — tell me which number turned the projector on")
 
 
+def preset_arduino():
+    """Use the community Arduino EB14FF00 NEC frame as the power code."""
+    cfg = load_config()
+    code = nec_frame(0xEB, 0xFF)
+    cfg.setdefault("codes", {})["on"] = code
+    cfg["codes"]["off"] = code
+    save_config(cfg)
+    print(f"stored EB14FF00 as on/off power in {CONFIG}")
+
+
 def preset_hy300():
     cfg = load_config()
     for action, raw in HY300_RAW.items():
@@ -201,7 +211,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) in (1, 2) and args[0] == "self-learn":
+    if len(args) == 1 and args[0] == "preset-arduino":
+        preset_arduino()
+    elif len(args) in (1, 2) and args[0] == "self-learn":
         self_learn(args[1] if len(args) == 2 else "on")
     elif len(args) in (1, 2) and args[0] == "brute":
         brute_power(args[1] if len(args) == 2 else 0x01)
