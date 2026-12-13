@@ -147,6 +147,22 @@ def try_power():
     print("done — tell me which number turned the projector on")
 
 
+# Exact base64 power code the user found online and confirmed format-valid.
+ONLINE_POWER = (
+    "JgBHAAABJ5MSEhISEhISEhISEhISEhISEhISEjcSNxI3EjcSNxI3EjcSNx"
+    "ISEhISNxISEjcSEhISEhISNxI3EhISNxISEjcSNxI3Eg0F"
+)
+
+
+def preset_online():
+    """Use the exact online-found HY300 power code."""
+    cfg = load_config()
+    cfg.setdefault("codes", {})["on"] = ONLINE_POWER
+    cfg["codes"]["off"] = ONLINE_POWER
+    save_config(cfg)
+    print(f"stored online power code as on/off in {CONFIG}")
+
+
 def preset_arduino():
     """Use the community Arduino EB14FF00 NEC frame as the power code."""
     cfg = load_config()
@@ -228,7 +244,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 3 and args[0] == "set-code":
+    if len(args) == 1 and args[0] == "preset-online":
+        preset_online()
+    elif len(args) == 3 and args[0] == "set-code":
         set_code(args[1], args[2])
     elif len(args) == 1 and args[0] == "preset-arduino":
         preset_arduino()
