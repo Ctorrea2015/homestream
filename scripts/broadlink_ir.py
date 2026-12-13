@@ -92,6 +92,33 @@ def brute_power(address=0x01, delay=0.5):
     print("done — tell me the cmd number when the projector turned on", flush=True)
 
 
+def self_learn(action="on"):
+    """Capture the app's own working code by learning while the app transmits."""
+    cfg = load_config()
+    dev = get_device(cfg)
+    print(f"Learning '{action}' — NOW press the working POWER button in the BroadLink app...")
+    dev.enter_learning()
+    import base64 as b64
+    for i in range(60):
+        time.sleep(1)
+        try:
+            data = dev.check_data()
+        except Exception as e:
+            if "storage" in str(e).lower() or "full" in str(e).lower():
+                print("device storage full — delete a remote in the app and retry", file=sys.stderr)
+                sys.exit(5)
+            data = None
+        if data:
+            cfg.setdefault("codes", {})[action] = b64.b64encode(data).decode()
+            save_config(cfg)
+            print(f"captured '{action}' from the app into {CONFIG}")
+            return
+        if i % 10 == 9:
+            print(f"waiting... {i+1}s", flush=True)
+    print("ERROR: no IR captured — the app send may have exited learning mode", file=sys.stderr)
+    sys.exit(5)
+
+
 def try_power():
     """Send each known HY300 power candidate with a pause between them."""
     cfg = load_config()
@@ -174,7 +201,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) in (1, 2) and args[0] == "brute":
+    if len(args) in (1, 2) and args[0] == "self-learn":
+        self_learn(args[1] if len(args) == 2 else "on")
+    elif len(args) in (1, 2) and args[0] == "brute":
         brute_power(args[1] if len(args) == 2 else 0x01)
     elif len(args) == 1 and args[0] == "try-power":
         try_power()
