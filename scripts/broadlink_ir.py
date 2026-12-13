@@ -203,6 +203,14 @@ def get_device(cfg):
     if not host:
         print("ERROR: no 'host' in broadlink.json — set your BroadLink IP", file=sys.stderr)
         sys.exit(2)
+    # Direct hello() is far more reliable than discover() — the user's RM4
+    # responds to hello(IP) but discovery sees nothing.
+    try:
+        dev = broadlink.hello(host)
+        dev.auth()
+        return dev
+    except Exception:
+        pass
     devices = broadlink.discover(timeout=5)
     dev = next((d for d in devices if getattr(d, "host", [None])[0] == host), None)
     if dev is None and devices:
