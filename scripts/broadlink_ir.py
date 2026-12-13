@@ -58,7 +58,7 @@ def lirc_to_broadlink(pulses):
 def nec_frame(address, command):
     """Broadlink packet for a NEC frame (LSB-first: addr, ~addr, cmd, ~cmd)."""
     value = (address & 0xFF) | ((~address & 0xFF) << 8) | \
-            (command & 0xFF) | ((~command & 0xFF) << 24)
+            ((command & 0xFF) << 16) | ((~command & 0xFF) << 24)
     pulses = [9000, 4500]
     for i in range(32):
         pulses += [560, 560 if (value >> i) & 1 else 1690]
