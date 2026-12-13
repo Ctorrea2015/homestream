@@ -154,6 +154,16 @@ ONLINE_POWER = (
 )
 
 
+def send_hy300():
+    """Send the user's VERIFIED code directly via hello(IP) — no config lookup."""
+    import broadlink
+    host = load_config().get("host") or "192.168.68.57"
+    dev = broadlink.hello(host)
+    dev.auth()
+    dev.send_data(base64.b64decode(ONLINE_POWER))
+    print(f"sent verified HY300 power code to {host}")
+
+
 def preset_online():
     """Use the exact online-found HY300 power code."""
     cfg = load_config()
@@ -252,7 +262,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] == "preset-online":
+    if len(args) == 1 and args[0] == "send-hy300":
+        send_hy300()
+    elif len(args) == 1 and args[0] == "preset-online":
         preset_online()
     elif len(args) == 3 and args[0] == "set-code":
         set_code(args[1], args[2])
