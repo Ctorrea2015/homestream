@@ -55,8 +55,10 @@ def lirc_to_broadlink(pulses):
     return base64.b64encode(packet).decode()
 
 
-def nec_frame(value):
-    """Broadlink packet for a 32-bit NEC frame (LSB transmitted first)."""
+def nec_frame(address, command):
+    """Broadlink packet for a NEC frame (LSB-first: addr, ~addr, cmd, ~cmd)."""
+    value = (address & 0xFF) | ((~address & 0xFF) << 8) | \
+            (command & 0xFF) | ((~command & 0xFF) << 24)
     pulses = [9000, 4500]
     for i in range(32):
         pulses += [560, 560 if (value >> i) & 1 else 1690]
@@ -64,13 +66,14 @@ def nec_frame(value):
     return lirc_to_broadlink(pulses)
 
 
-# Conflicting community captures for HY300 clones. try-power sends each with
-# a pause so the user can see which one actually works on their hardware.
+# Three published HY300 remote variants + the Arduino full-frame capture.
+# try-power sends each with a pause so the user can find the working one.
 POWER_CANDIDATES = {
-    "captured-raw": HY300_RAW["on"].split(),
-    "arduino-EB14FF00": nec_frame(0xEB14FF00),
-    "flipper-A01-C40": nec_frame(0x01FE40BF),
-    "generic-A00-C45": nec_frame(0x00FF45BA),
+    "1-captured-raw": HY300_RAW["on"].split(),
+    "2-arduino-EB14FF00": nec_frame(0xEB, 0xFF),
+    "3-variant-A-addr01-cmd40": nec_frame(0x01, 0x40),
+    "4-variant-B-addr00-cmd40": nec_frame(0x00, 0x40),
+    "5-variant-C-addr00-cmd14": nec_frame(0x00, 0x14),
 }
 POWER_CANDIDATES = {k: (lirc_to_broadlink(v) if isinstance(v, list) else v)
                     for k, v in POWER_CANDIDATES.items()}
