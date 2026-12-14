@@ -94,6 +94,23 @@ async function serveFromQb(q, rangeHeader) {
   end = Math.min(end, q.size - 1);
   headers["Content-Range"] = `bytes ${start}-${end}/${q.size}`;
   headers["Content-Length"] = String(end - start + 1);
+
+  // Wait for REAL bytes at the requested range. qB's sequential download
+  // fills the file front-to-back, but a mid-file range can still be a sparse
+  // hole — serving zeros made mpv stall and reconnect repeatedly (Anastasia
+  // at 81%). Hold the response until those pieces land (up to ~30s); the
+  // player shows a spinner instead of getting a dead stream.
+  try {
+    const fh = await fs.open(q.filePath, "r");
+    const probe = Buffer.alloc(2048);
+    for (let i = 0; i < 30; i++) {
+      const { bytesRead } = await fh.read(probe, 0, probe.length, start);
+      if (bytesRead > 0 && probe.subarray(0, bytesRead).some((b) => b !== 0)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    await fh.close();
+  } catch {}
+
   const node = qbReadRange(q.filePath, start, end);
   return new Response(trackStream(node, q.qbHash || ""), { status: 206, headers });
 }
