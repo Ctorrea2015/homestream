@@ -9,6 +9,9 @@ struct PlayerView: View {
     /// When true, show the spinner and don't load the file until the parent
     /// confirms the single stream URL has real bytes (no second resolve).
     let waitForReady: Bool
+    /// Only resume for fully-downloaded (kept/offline) movies. On a fresh
+    /// torrent a saved position beyond the downloaded bytes makes rqbit stall.
+    let allowResume: Bool
 
     @State private var position: Float = 0
     @State private var resumeApplied = false
@@ -73,9 +76,11 @@ struct PlayerView: View {
                             // actually running (seek before this is ignored).
                             if !resumeApplied {
                                 resumeApplied = true
-                                let frac = saved.float(forKey: resumeKey)
-                                if frac > 0.01, frac < 0.99 {
-                                    mpvCoord.seek(fraction: frac)
+                                if allowResume {
+                                    let frac = saved.float(forKey: resumeKey)
+                                    if frac > 0.01, frac < 0.99 {
+                                        mpvCoord.seek(fraction: frac)
+                                    }
                                 }
                             }
                         }
