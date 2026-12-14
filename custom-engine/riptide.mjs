@@ -93,7 +93,10 @@ function scrapeTracker(host, port, hashBuf) {
   });
 }
 
-/** Sum real seeders across trackers. Mock backend uses a configured number. */
+/** Sum real peers (seeders + leechers) across trackers. Mock uses config.
+ *  Returns -1 when scrapers are unreachable (UNKNOWN → fail open). A torrent
+ *  mid-download often has 0 seeders but live leechers trading pieces — those
+ *  swarms are perfectly playable and must NOT be rejected as dead. */
 async function verifySeeders(infoHash) {
   if (CFG.backend !== "qb") return Number(CFG.mockSeeders) || 0;
   const buf = Buffer.from(infoHash, "hex");
@@ -101,7 +104,7 @@ async function verifySeeders(infoHash) {
   const results = await Promise.allSettled(CFG.scrapers.map((s) => scrapeTracker(s.host, s.port, buf)));
   const ok = results.filter((r) => r.status === "fulfilled" && r.value);
   if (!ok.length) return -1; // all scrapers failed → UNKNOWN, don't gate on it
-  return ok.reduce((n, r) => n + r.value.seeders, 0);
+  return ok.reduce((n, r) => n + r.value.seeders + r.value.leechers, 0);
 }
 
 /* ---------------------------- helpers ---------------------------------- */
@@ -533,8 +536,21 @@ http.createServer(async (req, res) => {
       // -1 = scrapers unreachable (unknown, not dead) → fail OPEN rather than
       // rejecting a healthy swarm because UDP is blocked on this network.
       if (CFG.seederGate && seeders >= 0 && seeders < (CFG.minSeeders || 1)) {
-        console.log(`[engine] seeder gate: REJECTED ${hash.slice(0, 10)} — ${seeders} real seeders`);
-        return j(res, 409, { error_kind: "dead_swarm", human_readable: `no live seeders (${seeders}) — try another source`, seeders });
+        // A FINISHED torrent has 0 seeders but ALL its data — that's the
+        // fastest source (serves from disk). Never reject it as dead.
+        let completeOnDisk = false;
+        try {
+          const st = await BE.stats(hash).catch(() => null);
+          const total = Number(st?.total_bytes || st?.snapshot?.total_bytes || 0);
+          const got = Number(st?.snapshot?.downloaded_and_checked_bytes ?? st?.snapshot?.fetched_bytes ?? 0);
+          completeOnDisk = (total > 0 && got >= total * 0.98) || st?.finished === true;
+        } catch {}
+        if (completeOnDisk) {
+          console.log(`[engine] seeder gate: ${hash.slice(0, 10)} 0 seeders but FULLY DOWNLOADED — accepting`);
+        } else {
+          console.log(`[engine] seeder gate: REJECTED ${hash.slice(0, 10)} — ${seeders} real seeders`);
+          return j(res, 409, { error_kind: "dead_swarm", human_readable: `no live seeders (${seeders}) — try another source`, seeders });
+        }
       }
       const out = await BE.add(hash, { body: /x-bittorrent/i.test(ctype) ? buf : buf.toString(), ctype, trackers: trQ });
       // Key liveness by the STABLE hash — every downstream touch/delete uses
