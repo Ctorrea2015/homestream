@@ -390,6 +390,17 @@ function serveFile(res, file, range, method) {
     res.writeHead(m ? 206 : 200, headers);
     if (method === "HEAD") return res.end();
     const fh = await fs.open(file, "r");
+    // rqbit-like byte guarantee: never serve a sparse HOLE from qB's
+    // full-size file. Probe the requested range for real bytes and wait
+    // (up to ~30s) for those pieces to land. Playing from the front works
+    // immediately (sequential download); a mid-file seek just pauses
+    // briefly instead of feeding zeros that make players stall/reconnect.
+    const probe = Buffer.alloc(2048);
+    for (let i = 0; i < 30; i++) {
+      const { bytesRead } = await fh.read(probe, 0, probe.length, start);
+      if (bytesRead > 0 && probe.subarray(0, bytesRead).some((b) => b !== 0)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
     fh.createReadStream({ start, end }).pipe(res);
   }).catch(() => j(res, 404, { error_kind: "no such torrent", human_readable: "file not found" }));
 }
