@@ -19,6 +19,7 @@ struct JarvisView: View {
     @State private var voiceHandled = false
     @State private var lastAskText = ""
     @State private var lastAskAt = Date.distantPast
+    @State private var lastAskProducedStream = false
     @State private var stats: API.SystemStats?
     @State private var statsTask: Task<Void, Never>?
     @State private var status: [String: Bool] = [:]
@@ -434,13 +435,19 @@ struct JarvisView: View {
         // fallback). They can both fire for one spoken command, causing two
         // searches, two resolves and competing torrents.
         let now = Date()
-        if text == lastAskText, now.timeIntervalSince(lastAskAt) < 4 { return }
+        // Dedup only when the previous attempt actually returned a stream.
+        // A first ask can fire from a partial transcript with no result —
+        // deduping the final result then swallowed the only real play.
+        if text == lastAskText, now.timeIntervalSince(lastAskAt) < 4,
+           lastAskProducedStream { return }
         lastAskText = text; lastAskAt = now
         busy = true; error = ""; reply = ""; steps = []
+        lastAskProducedStream = false
         if autoSpeak { speech.playAck() }
         let result = await API(base: settings.base).jarvis(text)
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
+        if result.streamURL != nil { lastAskProducedStream = true }
         if let url = result.streamURL, let u = URL(string: url) {
             // Present the player instantly (spinner shows — feels fast), but
             // WAIT for real bytes before handing the URL to mpv. A cold first
