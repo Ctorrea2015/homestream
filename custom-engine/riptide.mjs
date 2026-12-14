@@ -376,6 +376,29 @@ const BE = CFG.backend === "qb" ? qbb : mock;
 
 /* --------------------------- HTTP surface -------------------------------- */
 
+/**
+ * Riptide's own byte server — a piece-aware replacement for a plain file read.
+ *
+ * qB writes a FULL-SIZE SPARSE file: metadata lands instantly but unwritten
+ * ranges are zeros. A naive createReadStream() happily serves those zeros,
+ * so players decode a dead stream, stall, and reconnect forever (Anastasia at
+ * 81%). rqbit never has this problem — it serves only pieces it actually has.
+ *
+ * This server gives Riptide the same guarantee:
+ *   - reads in 256 KB chunks;
+ *   - before sending each chunk, probes the first bytes of that chunk;
+ *   - if it's a hole, WAITS (polls every 250ms, up to ~40s) for the pieces;
+ *   - only then writes real bytes to the client.
+ * Sequential downloads fill the front first, so normal playback is instant;
+ * a mid-file seek just pauses briefly instead of feeding garbage.
+ */
+const CHUNK = 256 * 1024;
+async function realBytesAt(fh, offset, want) {
+  const buf = Buffer.alloc(Math.min(want, 4096));
+  const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
+  return bytesRead > 0 && buf.subarray(0, bytesRead).some((b) => b !== 0);
+}
+
 function serveFile(res, file, range, method) {
   return fs.stat(file).then(async (st) => {
     let start = 0, end = st.size - 1;
@@ -389,19 +412,26 @@ function serveFile(res, file, range, method) {
     if (m) headers["Content-Range"] = `bytes ${start}-${end}/${st.size}`;
     res.writeHead(m ? 206 : 200, headers);
     if (method === "HEAD") return res.end();
+
     const fh = await fs.open(file, "r");
-    // rqbit-like byte guarantee: never serve a sparse HOLE from qB's
-    // full-size file. Probe the requested range for real bytes and wait
-    // (up to ~30s) for those pieces to land. Playing from the front works
-    // immediately (sequential download); a mid-file seek just pauses
-    // briefly instead of feeding zeros that make players stall/reconnect.
-    const probe = Buffer.alloc(2048);
-    for (let i = 0; i < 30; i++) {
-      const { bytesRead } = await fh.read(probe, 0, probe.length, start);
-      if (bytesRead > 0 && probe.subarray(0, bytesRead).some((b) => b !== 0)) break;
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-    fh.createReadStream({ start, end }).pipe(res);
+    let pos = start;
+    const deadline = Date.now() + 40_000;
+    try {
+      while (pos <= end && !res.destroyed) {
+        const chunkEnd = Math.min(pos + CHUNK - 1, end);
+        // Wait for this chunk's head to contain real data before sending it.
+        while (Date.now() < deadline && !(await realBytesAt(fh, pos, CHUNK))) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        const buf = Buffer.alloc(chunkEnd - pos + 1);
+        const { bytesRead } = await fh.read(buf, 0, buf.length, pos);
+        if (bytesRead > 0 && !res.write(buf.subarray(0, bytesRead))) {
+          await new Promise((r) => res.once("drain", r));
+        }
+        pos += bytesRead || 1;
+      }
+    } catch {}
+    finally { try { await fh.close(); } catch {} try { res.end(); } catch {} }
   }).catch(() => j(res, 404, { error_kind: "no such torrent", human_readable: "file not found" }));
 }
 let reqMethod = "GET";
