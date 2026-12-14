@@ -201,7 +201,10 @@ async function resolve(request, body) {
     });
   }
 
-  for (const cand of ranked.slice(0, 8)) {
+  // Try at most TWO candidates. Every candidate is registered as a torrent
+  // on rqbit/qB — trying 8 loaded 4 competing torrents for one movie ("Monster
+  // in Law" pulled a Polish dub + a Bones episode) and choked playback.
+  for (const cand of ranked.slice(0, 2)) {
     const abs = new URL(cand.url, base);
     const infoHash = String(abs.searchParams.get("infoHash") || "").toLowerCase();
     const nameHint = (abs.searchParams.get("name") || "") + epTag;
@@ -328,6 +331,9 @@ async function resolve(request, body) {
             } else {
               console.log(`[resolve] ${infoHash.slice(0, 10)} 0 peers on ${engine} — dead source, skipping instantly`);
               errors.push(`${infoHash.slice(0, 10)}: 0 peers (${engine}) — skipping`);
+              // Forget the rejected torrent so it doesn't linger and compete
+              // with the candidate that actually plays.
+              try { await fetch(`http://127.0.0.1:3031/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
               continue; // next ranked candidate — no byte-wait needed
             }
           } else {
@@ -335,6 +341,7 @@ async function resolve(request, body) {
           if (!flowOk) {
             console.log(`[resolve] ${infoHash.slice(0, 10)} loaded on ${engine} but no bytes in 8s — dead source, trying next`);
             errors.push(`${infoHash.slice(0, 10)}: no first bytes in 8s (${engine}) — skipping`);
+            try { await fetch(`http://127.0.0.1:3031/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
             continue; // next ranked candidate
           } else {
             console.log(`[resolve] ${infoHash.slice(0, 10)} first bytes confirmed on ${engine} (${peers.live} peers)`);
