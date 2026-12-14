@@ -69,6 +69,14 @@ struct PlayerView: View {
                         // Hide the spinner only when playback TIME advances —
                         // vo-configured fires before any frame is painted,
                         // which showed a black screen for ~20s on cold torrents.
+                        // Fallback: if time-pos never advances (observer edge
+                        // case), vo-configured after a short delay is enough
+                        // to trust that frames are rendering.
+                        if name == MPVProperty.voConfigured, let ready = data as? Bool, ready {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                if !playingOK { playingOK = true }
+                            }
+                        }
                         if name == MPVProperty.playbackTime, let t = data as? Double, t > 0.3 {
                             playingOK = true
                             // mpv didn't get a startPosition like VLC did —
@@ -290,6 +298,11 @@ struct PlayerView: View {
         .sheet(isPresented: $showAirPlayInfo) { airPlaySheet }
         .onAppear {
             startTime = Date()
+            // Never spin forever: if mpv is rendering (even without a time-pos
+            // event), reveal the picture after 12s.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
+                if !playingOK { playingOK = true }
+            }
             Timer.publish(every: 1, on: .main, in: .common).autoconnect()
                 .sink { tick = $0 }.store(in: &cancellables)
             // fMP4 mode starts producing bytes immediately (no HLS 30s
