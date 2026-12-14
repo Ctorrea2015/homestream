@@ -144,6 +144,16 @@ async function resolve(request, body) {
     );
   }
 
+  // Hard-reject foreign-language-only releases before ranking — a Polish
+  // "Lektor PL" copy of Monster-in-Law was being picked over the English one.
+  const languageOnly = /\b(lektor|lektors|napisy|dublaj|voice\s?over|french|german|spanish|italian|portuguese|russian|chinese|japanese|korean|hindi|subbed|dubbed)\b/i;
+  const englishTag = /\b(eng|english|dual\s?audio|multi\s?subs?)\b/i;
+  const beforeLang = candidates.length;
+  const languageOK = candidates.filter((s) =>
+    !languageOnly.test(String(s.title || "")) || englishTag.test(String(s.title || "")));
+  if (languageOK.length) candidates = languageOK;
+  if (beforeLang !== candidates.length) console.log(`[resolve] language filter: ${beforeLang} -> ${candidates.length} sources`);
+
   // 3. rank, 4. pre-load into rqbit (the PRIMARY engine) so playback starts
   //    instantly. qB is only the fallback if rqbit can't load the source.
   //    Both engines return the SAME /api/torrent/stream URL (abs) — but
