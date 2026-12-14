@@ -39,6 +39,7 @@ struct PlayerView: View {
     @StateObject private var mpvCoord = MPVMetalPlayerView.Coordinator()
     @State private var useMPV = true
     @State private var isPaused = false
+    @State private var userPaused = false   // distinct from mpv's cache-pause
     @State private var volume: Float = 1.0
     @State private var kept = false
     @EnvironmentObject var settings: Settings
@@ -78,13 +79,25 @@ struct PlayerView: View {
                                 }
                             }
                         }
-                        if name == MPVProperty.pausedForCache, let loading = data as? Bool,
-                           !loading, playingOK { playingOK = true }
+                        if name == MPVProperty.pausedForCache, let loading = data as? Bool {
+                            if loading {
+                                playingOK = false      // buffering — keep spinner up
+                            } else {
+                                playingOK = true
+                                // mpv can stay paused after a cache wait on a
+                                // half-downloaded torrent. Auto-resume unless
+                                // the user deliberately pressed pause.
+                                if !userPaused { mpvCoord.player?.play() }
+                            }
+                        }
                         // Keep the UI play/pause icon in sync when mpv pauses
                         // itself (phone call / interruption), so the button
                         // shows ▶ and actually resumes instead of pausing again.
                         if name == MPVProperty.pause, let paused = data as? Bool {
                             isPaused = paused
+                            // Don't override user intent — a cache-pause will
+                            // also set this property, but we auto-resume those.
+                            if !paused { userPaused = false }
                         }
                     }
                     .ignoresSafeArea()
@@ -175,7 +188,7 @@ struct PlayerView: View {
                         Button { seekBy(-15) } label: {
                             Image(systemName: "gobackward.15").font(.system(size: 30)).foregroundStyle(.white)
                         }
-                        Button { isPaused.toggle() } label: {
+                        Button { userPaused.toggle(); isPaused = userPaused } label: {
                             Image(systemName: isPaused ? "play.fill" : "pause.fill")
                                 .font(.system(size: 42)).foregroundStyle(.white)
                         }
