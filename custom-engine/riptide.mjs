@@ -417,24 +417,17 @@ function serveFile(res, file, range, method) {
     if (method === "HEAD") return res.end();
 
     const fh = await fs.open(file, "r");
-    let pos = start;
+    // Probe ONLY the start of the requested range — wait for those pieces,
+    // then hand off to a normal read stream (hand-rolling chunked writes with
+    // backpressure hung on mid-file ranges and stalled playback).
     const deadline = Date.now() + 40_000;
-    try {
-      while (pos <= end && !res.destroyed) {
-        const chunkEnd = Math.min(pos + CHUNK - 1, end);
-        // Wait for this chunk's head to contain real data before sending it.
-        while (Date.now() < deadline && !(await realBytesAt(fh, pos, CHUNK))) {
-          await new Promise((r) => setTimeout(r, 250));
-        }
-        const buf = Buffer.alloc(chunkEnd - pos + 1);
-        const { bytesRead } = await fh.read(buf, 0, buf.length, pos);
-        if (bytesRead > 0 && !res.write(buf.subarray(0, bytesRead))) {
-          await new Promise((r) => res.once("drain", r));
-        }
-        pos += bytesRead || 1;
-      }
-    } catch {}
-    finally { try { await fh.close(); } catch {} try { res.end(); } catch {} }
+    while (Date.now() < deadline && !(await realBytesAt(fh, start, CHUNK))) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    try { await fh.close(); } catch {}
+    const node = fs.createReadStream(file, { start, end });
+    node.on("error", () => { try { res.destroy(); } catch {} });
+    node.pipe(res);
   }).catch(() => j(res, 404, { error_kind: "no such torrent", human_readable: "file not found" }));
 }
 let reqMethod = "GET";
