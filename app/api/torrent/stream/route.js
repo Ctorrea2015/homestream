@@ -254,14 +254,13 @@ export async function GET(request) {
         // Short warm-up only. The resolver already verifies first bytes before
         // returning this URL, so a long 60s hold here is redundant — and with
         // hash-based stream URLs the stats poll can fail, making every play
-        // stall ~50s. 8s is a safety net, not a gate.
-        const warmed = await rqWaitForData(rid, infoHash, 8000, eng.host);
+        // stall ~50s. 3s is a fast safety net — the poll checks VERIFIED
+        // checked bytes every 250ms, so it returns as soon as the first real
+        // piece lands instead of waiting a fixed second per poll.
+        const warmed = await rqWaitForData(rid, infoHash, 3000, eng.host);
         if (!warmed) {
-          // rqbit can serve headers with ZERO pieces behind them — the player
-          // then sits on a black screen forever. Fail over to qB instead of
-          // handing out an empty stream.
-          console.error(`[stream] ${eng.name}: no first bytes after 8s — failing over (black-screen guard)`);
-          throw new Error(`${eng.name}: no first bytes after 8s`);
+          console.error(`[stream] ${eng.name}: no first bytes after 3s — failing over (black-screen guard)`);
+          throw new Error(`${eng.name}: no first bytes after 3s`);
         }
         // qB creates the sparse file 5-10s AFTER the torrent is registered.
         // Riptide's stream endpoint 404s until that file exists — 4s of retry

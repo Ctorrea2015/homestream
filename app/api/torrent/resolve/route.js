@@ -337,9 +337,9 @@ async function resolve(request, body) {
               continue; // next ranked candidate — no byte-wait needed
             }
           } else {
-          flowOk = await rqWaitForData(rid, infoHash, 8000, host);
+          flowOk = await rqWaitForData(rid, infoHash, 4000, host); // fast poll: first piece within 4s or skip
           if (!flowOk) {
-            console.log(`[resolve] ${infoHash.slice(0, 10)} loaded on ${engine} but no bytes in 8s — dead source, trying next`);
+            console.log(`[resolve] ${infoHash.slice(0, 10)} loaded on ${engine} but no bytes in 4s — dead source, trying next`);
             errors.push(`${infoHash.slice(0, 10)}: no first bytes in 8s (${engine}) — skipping`);
             try { await fetch(`http://127.0.0.1:3031/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
             continue; // next ranked candidate
