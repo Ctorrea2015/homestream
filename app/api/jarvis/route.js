@@ -29,18 +29,31 @@ const APP_CUE = /\b(open|launch|start|go to|switch to)\s+(netflix|youtube|plex|v
 // "on the projector" must route to the HomeStream app on the projector via the
 // command channel — not to the Fire TV (TV_CUE doesn't match "projector").
 const PROJECTOR_CUE = /\bprojector\b/i;
-const PROJECTOR_CONTROL = /\b(pause|play|resume|stop|rewind|forward|fast\s*forward)\b/i;
+// "play" alone is ambiguous: "play the projector" = resume, but "play Titanic
+// on the projector" = a play request. Only the unambiguous control verbs are
+// matched here; "play" is handled by checking whether a title exists below.
+const PROJECTOR_CONTROL = /\b(pause|resume|stop|rewind|forward|fast\s*forward)\b/i;
 async function ensureProjector(command, toolCalls, steps, cfg) {
-  if (!PROJECTOR_CUE.test(String(command || ""))) return;
+  const rawCmd = String(command || "");
+  if (!PROJECTOR_CUE.test(rawCmd)) return;
   // A power/state-report command is handled elsewhere — never a playback cmd.
-  if (/\b(turn|power|switch)\s+(it\s+)?(on|off)\b|\bprojector\s+(is|'s)\s+(on|off)\b/i.test(String(command))) return;
+  if (/\b(turn|power|switch)\s+(it\s+)?(on|off)\b|\bprojector\s+(is|'s)\s+(on|off)\b/i.test(rawCmd)) return;
   if (toolCalls.some((t) => t.name === "projector_cmd")) return; // already done
 
-  // Playback controls targeted at the projector.
-  const cm = PROJECTOR_CONTROL.exec(String(command || ""));
-  const wantsControl = cm && !/\b(play|watch)\b/i.test(String(command).replace(cm[0], ""));
-  if (wantsControl) {
-    const raw = cm[1].toLowerCase().replace(/\s+/g, "_");
+  // Does this command carry a title to play? Strip the assistant name, cue
+  // words, and "on the projector" — if anything meaningful remains, it's a
+  // play request, not a bare control.
+  const title = titleFromCommand(rawCmd, toolCalls)
+    .replace(/\b(on|to|onto)\s+(the\s+)?projector\b/gi, "")
+    .replace(/\bthe\s+projector\b/gi, "")
+    .trim();
+
+  // Unambiguous control verb with no title => control command.
+  const cm = PROJECTOR_CONTROL.exec(rawCmd);
+  // "play the projector" / "resume the projector" (no title) also means resume.
+  const playResume = !title && /\b(play|resume)\b/i.test(rawCmd);
+  if ((cm && !title) || playResume) {
+    const raw = (cm ? cm[1] : "resume").toLowerCase().replace(/\s+/g, "_");
     const value = raw === "resume" ? "play" : (raw === "fast_forward" ? "forward" : raw);
     try {
       const result = await runTool("projector_cmd", { action: "control", value }, cfg);
@@ -54,13 +67,11 @@ async function ensureProjector(command, toolCalls, steps, cfg) {
   }
 
   // Play request on the projector: resolve a real stream URL first.
-  if (/\b(play|watch|put on)\b/i.test(String(command || ""))) {
+  if (/\b(play|watch|put on)\b/i.test(rawCmd)) {
     let played = toolCalls.find((t) =>
       (t.name === "play_movie" || t.name === "play_channel" || t.name === "play_team") &&
       t.result?.ok && t.result?.streamUrl);
-    if (!played) {
-      const title = titleFromCommand(command, toolCalls).replace(/\b(on|to|onto)\s+(the\s+)?projector\b/gi, "").trim();
-      if (title) {
+    if (!played && title) {
         try {
           const result = await runTool("play_movie", { title, type: "movie" }, cfg, command);
           toolCalls.push({ name: "play_movie", args: { title, type: "movie" }, result });
@@ -70,7 +81,6 @@ async function ensureProjector(command, toolCalls, steps, cfg) {
           console.error(`[jarvis] projector play resolve failed: ${String(e).slice(0, 80)}`);
         }
       }
-    }
     if (played?.result?.streamUrl) {
       const title = played.result.title || played.result.name || "HomeStream";
       try {
