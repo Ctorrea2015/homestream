@@ -3,6 +3,7 @@ import {
   enqueueProjectorCommand,
   getProjectorCommands,
   projectorCommandHead,
+  clearProjectorCommands,
 } from "@/lib/projectorChannel";
 
 export const runtime = "nodejs";
@@ -45,4 +46,10 @@ export async function POST(request) {
   }
   const record = await enqueueProjectorCommand(cmd);
   return NextResponse.json({ ok: true, command: record });
+}
+
+/** DELETE /api/projector/commands — clear the queue. */
+export async function DELETE() {
+  await clearProjectorCommands();
+  return NextResponse.json({ ok: true });
 }
