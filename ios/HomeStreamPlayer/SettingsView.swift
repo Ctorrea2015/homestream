@@ -12,6 +12,7 @@ struct SettingsView: View {
                         .autocapitalization(.none).disableAutocorrection(true)
                         .keyboardType(.URL)
                     Button("Test & Save") { Task { await test() } }
+                    Button("🔍 Auto-detect Pi (no IP needed)") { Task { await discover() } }
                     if !status.isEmpty { Text(status).font(.caption) }
                 }
                 Section("Devices") {
@@ -32,6 +33,16 @@ struct SettingsView: View {
             let d = try await API(base: settings.base).getHealth()
             status = d ? "✅ Connected" : "❌ No response"
         } catch { status = "❌ \(error.localizedDescription)" }
+    }
+    func discover() async {
+        status = "Scanning for HomeStream Pi…"
+        if let base = await API.discoverServer() {
+            settings.serverURL = base
+            draft = base
+            status = "✅ Found Pi at \(base)"
+        } else {
+            status = "❌ No Pi found on this network"
+        }
     }
 }
 

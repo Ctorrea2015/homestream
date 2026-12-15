@@ -22,6 +22,11 @@ class MainActivity : Activity() {
         super.onCreate(b)
         Settings.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // browsing won't trigger screensaver either
+        // Auto-recover from a stale/wrong saved server URL: if the Pi doesn't
+        // answer, scan the LAN and use whatever IP it's actually on.
+        thread {
+            if (!Api.ping()) Api.discoverServer()
+        }
         handleJarvisIntent(intent)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF0B0B0F.toInt()) }
 

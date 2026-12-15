@@ -41,6 +41,55 @@ data class ProjectorCommand(
 )
 
 object Api {
+    /** Our own LAN IPv4 (from the active Wi-Fi/Ethernet interface). */
+    private fun localIp(): String? =
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress && it.isSiteLocalAddress }
+            ?.hostAddress
+
+    private fun probe(host: String, port: Int, ms: Int): Boolean {
+        val socket = java.net.Socket()
+        return try {
+            socket.connect(java.net.InetSocketAddress(host, port), ms)
+            true
+        } catch (_: Exception) { false } finally { try { socket.close() } catch (_: Exception) {} }
+    }
+
+    /**
+     * Auto-discover the HomeStream Pi on our own LAN: find hosts with port
+     * 3000 open, then verify /api/rqbit/health returns JSON. Saves the first
+     * match as Settings.server. This avoids ever typing an IP manually.
+     */
+    fun discoverServer(): String? {
+        val ip = localIp() ?: return null
+        val parts = ip.split(".")
+        if (parts.size != 4) return null
+        val prefix = "${parts[0]}.${parts[1]}.${parts[2]}."
+        val found = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val threads = (1..254).map { n ->
+            Thread {
+                val host = prefix + n
+                if (probe(host, 3000, 600)) found.add(host)
+            }.apply { start() }
+        }
+        threads.forEach { try { it.join(4000) } catch (_: Exception) {} }
+        for (host in found) {
+            val base = "http://$host:3000"
+            try {
+                val c = URL("$base/api/rqbit/health").openConnection() as HttpURLConnection
+                c.connectTimeout = 3000; c.readTimeout = 3000
+                val body = c.inputStream.bufferedReader().use { it.readText() }
+                c.disconnect()
+                if (body.contains("timer") || body.contains("restarts")) {
+                    Settings.server = base
+                    return base
+                }
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
     private fun get(path: String, timeout: Int = 25000): String {
         val c = URL("${Settings.server}$path").openConnection() as HttpURLConnection
         c.connectTimeout = timeout; c.readTimeout = timeout

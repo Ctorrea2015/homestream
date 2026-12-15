@@ -68,6 +68,68 @@ struct API {
         guard let (_, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/rqbit/health")) else { return false }
         return (res as? HTTPURLResponse)?.statusCode == 200
     }
+
+    /// Return the iPhone's own LAN IPv4 (Wi-Fi), if available.
+    static func localIPv4() -> String? {
+        var addresses: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&addresses) == 0 else { return nil }
+        defer { freeifaddrs(addresses) }
+        var ptr = addresses
+        while let p = ptr {
+            let flags = Int32(p.pointee.ifa_flags)
+            let addr = p.pointee.ifa_addr.pointee
+            if (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING), addr.sa_family == UInt8(AF_INET) {
+                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(p.pointee.ifa_addr, socklen_t(addr.sa_len), &host, socklen_t(host.count),
+                               nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(cString: host)
+                    if ip.hasPrefix("192.168.") || ip.hasPrefix("10.") { return ip }
+                }
+            }
+            ptr = p.pointee.ifa_next
+        }
+        return nil
+    }
+
+    /// Discover the HomeStream Pi: try known Tailscale address, then scan our
+    /// own LAN subnet for port 3000 + a valid health response. Returns a base URL.
+    static func discoverServer() async -> String? {
+        var candidates: [String] = ["http://100.93.204.117:3000"]
+        if let ip = localIPv4() {
+            let parts = ip.split(separator: ".").map(String.init)
+            if parts.count == 4 {
+                let prefix = "\(parts[0]).\(parts[1]).\(parts[2])."
+                for n in 1...254 { candidates.append("http://\(prefix)\(n):3000") }
+            }
+        }
+        // Probe in parallel batches so the whole scan finishes in a few seconds.
+        let batchSize = 64
+        var index = 0
+        while index < candidates.count {
+            let end = min(index + batchSize, candidates.count)
+            let slice = Array(candidates[index..<end])
+            let results = await withTaskGroup(of: String?.self) { group in
+                for base in slice {
+                    group.addTask {
+                        guard let u = URL(string: "\(base)/api/rqbit/health") else { return nil }
+                        var req = URLRequest(url: u)
+                        req.timeoutInterval = 2
+                        guard let (data, res) = try? await URLSession.shared.data(for: req),
+                              (res as? HTTPURLResponse)?.statusCode == 200,
+                              let body = String(data: data, encoding: .utf8),
+                              body.contains("timer") || body.contains("restarts") else { return nil }
+                        return base
+                    }
+                }
+                var first: String?
+                for await r in group { if first == nil, let r = r { first = r } }
+                return first
+            }
+            if let found = results { return found }
+            index = end
+        }
+        return nil
+    }
     func offlineMovies() async -> [OfflineMovie] {
         guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/offline")),
               (res as? HTTPURLResponse)?.statusCode == 200 else { return [] }

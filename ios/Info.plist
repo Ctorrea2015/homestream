@@ -14,6 +14,8 @@
     <string>APPL</string>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Allow HomeStream to find your server on the local network.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Allow Jarvis to hear your voice commands.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

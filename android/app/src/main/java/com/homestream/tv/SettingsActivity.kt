@@ -18,11 +18,28 @@ class SettingsActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Test & Save"; isFocusable = true
             setOnClickListener {
-                Settings.server = input.text.toString().trim().ifBlank { "http://192.168.68.56:3000" }
+                Settings.server = input.text.toString().trim().ifBlank { Settings.server }
                 status.text = "Testing…"
                 thread {
                     val ok = Api.ping()
                     runOnUiThread { status.text = if (ok) "✅ Connected to ${Settings.server}" else "❌ No response — check URL / network" }
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "🔍 Auto-detect Pi (no IP needed)"; isFocusable = true
+            setOnClickListener {
+                status.text = "Scanning LAN for HomeStream Pi…"
+                thread {
+                    val base = Api.discoverServer()
+                    runOnUiThread {
+                        if (base != null) {
+                            input.setText(base)
+                            status.text = "✅ Found Pi at $base — tap Test & Save"
+                        } else {
+                            status.text = "❌ No Pi found on this network"
+                        }
+                    }
                 }
             }
         })
