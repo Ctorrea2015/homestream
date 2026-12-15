@@ -8,7 +8,8 @@
         android:allowBackup="true"
         android:label="HomeStream"
         android:theme="@style/Theme.HomeStream"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="true"
+        android:extractNativeLibs="true">
 
         <activity
             android:name=".MainActivity"

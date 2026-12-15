@@ -10,11 +10,21 @@ android {
     defaultConfig {
         applicationId = "com.homestream.tv"
         minSdk = 21      // 1st-gen Fire Stick = Fire OS 5 (Android 5.1, SDK 22)
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // targetSdk 30 (Android 11) for max compatibility with cheap Android TV
+        // boxes (HY300 projectors) whose installers reject very new targetSdk.
+        targetSdk = 30
+        versionCode = 2
+        versionName = "1.1"
+        // HY300 / Fire TV are ARM. Dropping x86 ABIs halves the APK (~45 MB),
+        // which avoids "problem parsing the package" on low-RAM devices.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
     buildTypes { release { isMinifyEnabled = false } }
+    packagingOptions {
+        // Legacy native-lib packaging works on older installers that can't
+        // handle uncompressed, page-aligned .so files from AGP 8.
+        jniLibs { useLegacyPackaging = true }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
