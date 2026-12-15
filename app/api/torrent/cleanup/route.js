@@ -123,6 +123,30 @@ export async function POST(request) {
     }
   }
 
+  // Belt-and-suspenders: remove any leftover files/folders in the Pi's
+  // download roots named after this torrent (in case an engine's delete only
+  // removed the task). Pass ?name=<torrent name> from the Downloads screen.
+  const name = String(sp.get("name") || "").trim();
+  if (name) {
+    const roots = [
+      path.join(os.homedir(), "Downloads"),
+      path.join(os.homedir(), "homestream", ".data", "uploads"),
+    ];
+    let removed = 0;
+    const key = name.toLowerCase().slice(0, 18);
+    for (const root of roots) {
+      try {
+        for (const e of await fs.readdir(root, { withFileTypes: true })) {
+          if (e.name.toLowerCase().includes(key) || e.name.toLowerCase().includes(infoHash.slice(0, 12))) {
+            await fs.rm(path.join(root, e.name), { recursive: true, force: true });
+            removed++;
+          }
+        }
+      } catch {}
+    }
+    results.filesRemoved = removed;
+  }
+
   // Best-effort: also clear the HLS session dir for this stream (converter
   // sessions self-prune after 10 idle minutes, but an immediate sweep is tidy).
   console.log(`[cleanup] ${infoHash.slice(0, 10)}… engine=${engine} → ${JSON.stringify(results)}`);

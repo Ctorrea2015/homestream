@@ -12,7 +12,8 @@ struct RootView: View {
                 SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(2)
                 IPTVView().tabItem { Label("Live TV", systemImage: "square.stack.fill") }.tag(3)
                 OfflineView().tabItem { Label("Offline", systemImage: "arrow.down.to.line.circle") }.tag(4)
-                SettingsView().tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(5)
+                DownloadsView().tabItem { Label("Downloads", systemImage: "arrow.down.circle") }.tag(5)
+                SettingsView().tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(6)
             }
             .tint(.orange)
 

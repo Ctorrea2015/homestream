@@ -44,6 +44,31 @@ struct API {
         let streamUrl: String
         var id: String { hash }
     }
+    struct TorrentItem: Decodable, Identifiable {
+        let hash: String
+        let name: String
+        let engine: String
+        let progress: Int
+        let speed: String
+        let peers: Int
+        let sizeMB: Int
+        let done: Bool
+        var id: String { hash }
+    }
+    func torrentList() async -> [TorrentItem] {
+        guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/torrent/list")),
+              (res as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        struct R: Decodable { let ok: Bool?; let torrents: [TorrentItem]? }
+        return (try? JSONDecoder().decode(R.self, from: data))?.torrents ?? []
+    }
+    func deleteTorrent(_ hash: String, name: String) async -> Bool {
+        let enc = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
+        var req = URLRequest(url: base.appendingPathComponent("/api/torrent/cleanup?infoHash=\(hash)&engine=both&name=\(enc)"))
+        req.httpMethod = "POST"
+        guard let (_, res) = try? await URLSession.shared.data(for: req) else { return false }
+        return (res as? HTTPURLResponse)?.statusCode == 200
+    }
+
     struct DeviceScan: Decodable { let ok: Bool?; let devices: [Device]?; struct Device: Decodable { let host: String; let name: String? } }
     func scanDevices() async -> [String] {
         guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/devices/scan")),

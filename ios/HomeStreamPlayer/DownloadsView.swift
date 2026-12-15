@@ -1,0 +1,75 @@
+import SwiftUI
+
+/// Live view of what the Pi is torrenting — progress, speed, peers.
+struct DownloadsView: View {
+    @EnvironmentObject var settings: Settings
+    @State private var torrents: [API.TorrentItem] = []
+    @State private var loading = true
+    @State private var unreachable = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading {
+                    ProgressView("Checking Pi…")
+                } else if unreachable {
+                    VStack(spacing: 12) {
+                        Image(systemName: "wifi.slash").font(.system(size: 52))
+                        Text("Can't reach the Pi").font(.headline)
+                        Text("Turn on Tailscale or join home Wi‑Fi to see active downloads.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .padding(.horizontal, 40)
+                        Button("Retry") { Task { await load() } }.buttonStyle(.borderedProminent)
+                    }
+                } else if torrents.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "arrow.down.circle").font(.system(size: 52))
+                        Text("Nothing downloading").font(.headline)
+                        Text("Ask Missy to play a movie — it will show up here while it downloads.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .padding(.horizontal, 40)
+                    }
+                } else {
+                    List {
+                        ForEach(torrents) { t in
+                            HStack(spacing: 12) {
+                                Image(systemName: t.done ? "checkmark.circle.fill" : "arrow.down.circle")
+                                    .foregroundStyle(t.done ? .green : .orange)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(t.name).font(.subheadline.bold()).lineLimit(2)
+                                    HStack(spacing: 8) {
+                                        Text("\(t.progress)%").font(.caption2.monospacedDigit())
+                                        Text(t.speed).font(.caption2).foregroundStyle(.secondary)
+                                        Text("\(t.peers) peers").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    ProgressView(value: Float(t.progress), total: 100)
+                                        .tint(t.done ? .green : .orange)
+                                }
+                                Spacer()
+                                Button {
+                                    Task {
+                                        _ = await API(base: settings.base).deleteTorrent(t.hash, name: t.name)
+                                        await load()
+                                    }
+                                } label: {
+                                    Image(systemName: "trash").font(.subheadline).foregroundStyle(.red)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Downloads")
+            .task { await load() }
+            .refreshable { await load() }
+        }
+    }
+
+    func load() async {
+        loading = true; unreachable = false
+        let got = await API(base: settings.base).torrentList()
+        loading = false
+        if got.isEmpty && !(await API(base: settings.base).healthOK()) { unreachable = true }
+        torrents = got
+    }
+}
