@@ -52,6 +52,55 @@ class MainActivity : Activity() {
         root.addView(brand); root.addView(nav); root.addView(scroll, ViewGroup.LayoutParams(-1, -1))
         setContentView(root)
         loadCatalog("movie")
+        startCommandChannel()
+    }
+
+    /**
+     * Missy → projector command channel. The app polls the Pi for commands
+     * (play a stream, open a channel, or control playback) since ADB is not
+     * available on the HY300. `cmdCursor` is the high-water mark; on first
+     * run we set it to the server's head so queued commands from before the
+     * install don't replay.
+     */
+    private fun startCommandChannel() {
+        thread {
+            try {
+                val head = Api.projectorCommands(0).second
+                Settings.cmdCursor = head
+            } catch (_: Exception) {}
+            while (!isFinishing) {
+                try {
+                    val (cmds, head) = Api.projectorCommands(Settings.cmdCursor)
+                    for (c in cmds) {
+                        if (c.id <= Settings.cmdCursor) continue
+                        Settings.cmdCursor = c.id
+                        // Skip commands older than 2 min (stale after app restart).
+                        if (System.currentTimeMillis() - c.at > 120_000) continue
+                        runOnUiThread { executeCommand(c) }
+                    }
+                    if (head > Settings.cmdCursor) Settings.cmdCursor = head
+                } catch (_: Exception) {}
+                Thread.sleep(1500)
+            }
+        }
+    }
+
+    private fun executeCommand(c: ProjectorCommand) {
+        when (c.action) {
+            "play" -> {
+                val url = c.url ?: return
+                if (url.startsWith("http://") || url.startsWith("https://"))
+                    PlayerActivity.open(this, url, c.title ?: "HomeStream")
+            }
+            "channel" -> {
+                val idx = c.index ?: return
+                PlayerActivity.open(this, Api.channelUrl(idx), c.title ?: "Live TV")
+            }
+            "control" -> {
+                val v = c.value ?: return
+                sendBroadcast(Intent("com.homestream.tv.CONTROL").putExtra("action", v))
+            }
+        }
     }
 
     private fun clearRows() {

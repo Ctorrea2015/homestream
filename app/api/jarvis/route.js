@@ -25,6 +25,65 @@ const TV_CUE = /\b(on|to|onto|for)\s+(the\s+)?(tv|telly|television|fire\s?tv|fir
 // "open Netflix / YouTube / Plex on the Fire TV" must launch the APP, not
 // send a media key. Small local models routinely call firetv_control "play".
 const APP_CUE = /\b(open|launch|start|go to|switch to)\s+(netflix|youtube|plex|vlc|hulu|disney|disney\+|prime|prime video|homestream)\b/i;
+
+// "on the projector" must route to the HomeStream app on the projector via the
+// command channel — not to the Fire TV (TV_CUE doesn't match "projector").
+const PROJECTOR_CUE = /\bprojector\b/i;
+const PROJECTOR_CONTROL = /\b(pause|play|resume|stop|rewind|forward|fast\s*forward)\b/i;
+async function ensureProjector(command, toolCalls, steps, cfg) {
+  if (!PROJECTOR_CUE.test(String(command || ""))) return;
+  // A power/state-report command is handled elsewhere — never a playback cmd.
+  if (/\b(turn|power|switch)\s+(it\s+)?(on|off)\b|\bprojector\s+(is|'s)\s+(on|off)\b/i.test(String(command))) return;
+  if (toolCalls.some((t) => t.name === "projector_cmd")) return; // already done
+
+  // Playback controls targeted at the projector.
+  const cm = PROJECTOR_CONTROL.exec(String(command || ""));
+  const wantsControl = cm && !/\b(play|watch)\b/i.test(String(command).replace(cm[0], ""));
+  if (wantsControl) {
+    const raw = cm[1].toLowerCase().replace(/\s+/g, "_");
+    const value = raw === "resume" ? "play" : (raw === "fast_forward" ? "forward" : raw);
+    try {
+      const result = await runTool("projector_cmd", { action: "control", value }, cfg);
+      toolCalls.push({ name: "projector_cmd", args: { action: "control", value }, result });
+      steps.push({ name: "projector_cmd", ok: !!result.ok, detail: result.error || result.output || "" });
+      console.log(`[jarvis] projector control ${value} (${result.ok ? "ok" : "failed"})`);
+    } catch (e) {
+      toolCalls.push({ name: "projector_cmd", args: { action: "control", value }, result: { ok: false } });
+    }
+    return;
+  }
+
+  // Play request on the projector: resolve a real stream URL first.
+  if (/\b(play|watch|put on)\b/i.test(String(command || ""))) {
+    let played = toolCalls.find((t) =>
+      (t.name === "play_movie" || t.name === "play_channel" || t.name === "play_team") &&
+      t.result?.ok && t.result?.streamUrl);
+    if (!played) {
+      const title = titleFromCommand(command, toolCalls).replace(/\b(on|to|onto)\s+(the\s+)?projector\b/gi, "").trim();
+      if (title) {
+        try {
+          const result = await runTool("play_movie", { title, type: "movie" }, cfg, command);
+          toolCalls.push({ name: "play_movie", args: { title, type: "movie" }, result });
+          steps.push({ name: "play_movie", ok: !!result.ok, detail: result.error || "" });
+          if (result.ok && result.streamUrl) played = { result };
+        } catch (e) {
+          console.error(`[jarvis] projector play resolve failed: ${String(e).slice(0, 80)}`);
+        }
+      }
+    }
+    if (played?.result?.streamUrl) {
+      const title = played.result.title || played.result.name || "HomeStream";
+      try {
+        const result = await runTool("projector_cmd", { action: "play", url: played.result.streamUrl, title }, cfg);
+        toolCalls.push({ name: "projector_cmd", args: { action: "play", url: played.result.streamUrl, title }, result });
+        steps.push({ name: "projector_cmd", ok: !!result.ok, detail: result.error || result.output || "" });
+        console.log(`[jarvis] projector play queued for "${title}" (${result.ok ? "ok" : "failed"})`);
+      } catch (e) {
+        toolCalls.push({ name: "projector_cmd", args: { action: "play" }, result: { ok: false } });
+      }
+    }
+  }
+}
 async function ensureFireTVApp(command, toolCalls, steps, cfg) {
   if (!APP_CUE.test(String(command || ""))) return;
   if (toolCalls.some((t) => t.name === "firetv_app")) return; // already tried — no duplicate launches
@@ -217,6 +276,7 @@ export async function POST(request) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
+        await ensureProjector(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (gemini)`);
           const rouletteReply = toolCalls.find((t) => t.result?.roulette && t.result?.reply)?.result.reply;
           return NextResponse.json({ ok: true, reply: rouletteReply || text || "Done.", steps, toolCalls, provider: "gemini" });
@@ -240,6 +300,7 @@ export async function POST(request) {
       if (!geminiFailedQuota) {
         await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
+        await ensureProjector(command, toolCalls, steps, cfg);
         return NextResponse.json({ ok: true, reply: "I ran your request but hit the step limit.", steps, toolCalls, provider: "gemini" });
       }
       console.log(`[jarvis] Gemini quota exhausted (${genError.slice(0, 80)}) — falling back to local Ollama`);
@@ -259,6 +320,7 @@ export async function POST(request) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
+        await ensureProjector(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (ollama)`);
           return NextResponse.json({ ok: true, reply: out.text, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
@@ -291,10 +353,12 @@ export async function POST(request) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
+        await ensureProjector(command, toolCalls, steps, cfg);
           return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
       }
       await ensureFireTV(command, toolCalls, steps, cfg);
+      await ensureProjector(command, toolCalls, steps, cfg);
       return NextResponse.json({ ok: true, reply: "Done (local model).", steps, toolCalls, provider: "ollama" });
     } catch (e) {
       console.error("[jarvis] Ollama failed:", String(e?.stack || e).slice(0, 300));

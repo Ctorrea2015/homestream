@@ -11,6 +11,7 @@ logs/
 # big local binaries (ffmpeg/fprobe ~100MB, over GitHub's limit; download
 # separately from https://www.gyan.dev/ffmpeg/builds/ or via FFMPEG_PATH)
 tools/
+_apk*/
 
 # OS noise
 Thumbs.db

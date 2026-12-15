@@ -18,12 +18,27 @@ object Settings {
         get() = prefs.getString("server", "http://192.168.68.56:3000") ?: "http://192.168.68.56:3000"
         set(v) = prefs.edit().putString("server", v).apply()
 
+    var cmdCursor: Int
+        get() = prefs.getInt("cmdCursor", 0)
+        set(v) = prefs.edit().putInt("cmdCursor", v).apply()
+
     fun encoded(s: String) = URLEncoder.encode(s, "UTF-8") ?: s
 }
 
 data class Meta(val id: String, val name: String, val type: String, val poster: String?)
 data class Channel(val index: Int, val name: String, val group: String, val logo: String?)
 data class Playable(val url: String, val title: String)
+
+/** A command from Missy via the projector command channel. */
+data class ProjectorCommand(
+    val id: Int,
+    val action: String,
+    val url: String? = null,
+    val title: String? = null,
+    val index: Int? = null,
+    val value: String? = null,
+    val at: Long = 0
+)
 
 object Api {
     private fun get(path: String, timeout: Int = 25000): String {
@@ -101,6 +116,26 @@ object Api {
     } catch (e: Exception) { emptyList() }
 
     fun channelUrl(index: Int) = "${Settings.server}/api/iptv/m3u/play?index=$index"
+
+    /** Missy → projector command channel. Only commands newer than `since`
+     *  are returned; `head` tells the app the current high-water mark. */
+    fun projectorCommands(since: Int): Pair<List<ProjectorCommand>, Int> = try {
+        val o = JSONObject(get("/api/projector/commands?since=$since"))
+        val arr = o.optJSONArray("commands") ?: JSONArray()
+        val list = (0 until arr.length()).map { i ->
+            val x = arr.getJSONObject(i)
+            ProjectorCommand(
+                id = x.optInt("id"),
+                action = x.optString("action"),
+                url = x.optString("url").ifBlank { null },
+                title = x.optString("title").ifBlank { null },
+                index = if (x.has("index")) x.optInt("index") else null,
+                value = x.optString("value").ifBlank { null },
+                at = x.optLong("at")
+            )
+        }
+        list to o.optInt("head", 0)
+    } catch (e: Exception) { emptyList<ProjectorCommand>() to since }
 
     fun importM3u(text: String): String {
         val (code, body) = post("/api/tv/import-text", JSONObject().put("text", text).toString())
