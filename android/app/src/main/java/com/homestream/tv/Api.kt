@@ -61,7 +61,22 @@ object Api {
      * 3000 open, then verify /api/rqbit/health returns JSON. Saves the first
      * match as Settings.server. This avoids ever typing an IP manually.
      */
+    /** Verify a base is HomeStream by checking /api/rqbit/health. */
+    private fun validServer(base: String): Boolean = try {
+        val c = URL("${base.trimEnd('/')}/api/rqbit/health").openConnection() as HttpURLConnection
+        c.connectTimeout = 3000; c.readTimeout = 3000
+        val body = c.inputStream.bufferedReader().use { it.readText() }
+        c.disconnect()
+        body.contains("timer") || body.contains("restarts") || body.contains("healthy")
+    } catch (_: Exception) { false }
+
     fun discoverServer(): String? {
+        // 1. Known addresses first — fastest and always works on this setup.
+        val known = listOf("http://192.168.68.56:3000", "http://100.93.204.117:3000")
+        for (base in known) {
+            if (validServer(base)) { Settings.server = base; return base }
+        }
+        // 2. Fall back to scanning our own LAN subnet for port 3000.
         val ip = localIp() ?: return null
         val parts = ip.split(".")
         if (parts.size != 4) return null
@@ -76,16 +91,7 @@ object Api {
         threads.forEach { try { it.join(4000) } catch (_: Exception) {} }
         for (host in found) {
             val base = "http://$host:3000"
-            try {
-                val c = URL("$base/api/rqbit/health").openConnection() as HttpURLConnection
-                c.connectTimeout = 3000; c.readTimeout = 3000
-                val body = c.inputStream.bufferedReader().use { it.readText() }
-                c.disconnect()
-                if (body.contains("timer") || body.contains("restarts")) {
-                    Settings.server = base
-                    return base
-                }
-            } catch (_: Exception) {}
+            if (validServer(base)) { Settings.server = base; return base }
         }
         return null
     }

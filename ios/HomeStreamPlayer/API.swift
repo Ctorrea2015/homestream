@@ -94,7 +94,7 @@ struct API {
     /// Discover the HomeStream Pi: try known Tailscale address, then scan our
     /// own LAN subnet for port 3000 + a valid health response. Returns a base URL.
     static func discoverServer() async -> String? {
-        var candidates: [String] = ["http://100.93.204.117:3000"]
+        var candidates: [String] = ["http://192.168.68.56:3000", "http://100.93.204.117:3000"]
         if let ip = localIPv4() {
             let parts = ip.split(separator: ".").map(String.init)
             if parts.count == 4 {
@@ -117,7 +117,7 @@ struct API {
                         guard let (data, res) = try? await URLSession.shared.data(for: req),
                               (res as? HTTPURLResponse)?.statusCode == 200,
                               let body = String(data: data, encoding: .utf8),
-                              body.contains("timer") || body.contains("restarts") else { return nil }
+                              body.contains("timer") || body.contains("restarts") || body.contains("healthy") else { return nil }
                         return base
                     }
                 }
