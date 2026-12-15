@@ -80,6 +80,18 @@ async function ensureProjector(command, toolCalls, steps, cfg) {
         } catch (e) {
           console.error(`[jarvis] projector play resolve failed: ${String(e).slice(0, 80)}`);
         }
+        // A title like "ESPN" is a live channel, not a movie — fall back to
+        // play_channel, which returns a real /api/iptv stream URL.
+        if (!played) {
+          try {
+            const result = await runTool("play_channel", { name: title }, cfg, command);
+            toolCalls.push({ name: "play_channel", args: { name: title }, result });
+            steps.push({ name: "play_channel", ok: !!result.ok, detail: result.error || "" });
+            if (result.ok && result.streamUrl) played = { result };
+          } catch (e) {
+            console.error(`[jarvis] projector channel resolve failed: ${String(e).slice(0, 80)}`);
+          }
+        }
       }
     if (played?.result?.streamUrl) {
       const title = played.result.title || played.result.name || "HomeStream";
