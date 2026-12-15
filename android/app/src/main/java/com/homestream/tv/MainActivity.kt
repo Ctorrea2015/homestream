@@ -93,17 +93,29 @@ class MainActivity : Activity() {
             runOnUiThread {
                 container.removeAllViews()
                 if (channels.isEmpty()) { empty("No channels — add a source in Sources"); return@runOnUiThread }
-                // Group by category, each as a poster row with channel logos.
+                // Build a bounded UI. The full list has 20k+ channels across
+                // 400 groups — rendering all of them (each poster also fetching
+                // a remote logo) freezes low-RAM boxes like the HY300 projector.
+                // Show the 20 largest groups, 30 channels each; search reaches
+                // every channel. Skip remote logos entirely — use fast gradients.
                 val groups = channels.groupBy { it.group.ifBlank { "Other" } }
+                    .toList()
+                    .sortedByDescending { (_, list) -> list.size }
+                    .take(20)
                 for ((name, list) in groups) {
                     if (list.isEmpty()) continue
                     val row = PosterRow(this, name.uppercase())
-                    list.take(80).forEach { ch ->
-                        val m = Meta(ch.index.toString(), ch.name, "live", ch.logo?.ifBlank { null })
+                    list.take(30).forEach { ch ->
+                        val m = Meta(ch.index.toString(), ch.name, "live", null)
                         row.add(m) { PlayerActivity.open(this, Api.channelUrl(ch.index), ch.name) }
                     }
                     container.addView(row)
                 }
+                container.addView(TextView(this).apply {
+                    text = "${channels.size} channels available — use SEARCH to find any of them"
+                    setTextColor(0xFFAAAAAA.toInt()); textSize = 14f
+                    setPadding(24, 12, 24, 24)
+                })
             }
         }
     }

@@ -36,13 +36,10 @@ class PosterView(ctx: android.content.Context) : ViewGroup(ctx) {
 
     fun bind(m: Meta) {
         meta = m; label.text = m.name
+        // Always use the instant gradient. Fetching hundreds of remote logos
+        // in parallel freezes low-RAM devices (HY300 projector) and the URLs
+        // frequently 403/timeout anyway. Gradients are fast and reliable.
         img.setImageDrawable(gradient(m.name))
-        if (!m.poster.isNullOrBlank()) thread {
-            try {
-                val bmp = apiBitmap(m.poster!!)
-                post { img.setImageBitmap(bmp) }
-            } catch (_: Exception) {}
-        }
     }
 
     private fun apiBitmap(url: String): Bitmap {
