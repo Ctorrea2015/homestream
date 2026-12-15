@@ -13,8 +13,10 @@ android {
         // targetSdk 30 (Android 11) for max compatibility with cheap Android TV
         // boxes (HY300 projectors) whose installers reject very new targetSdk.
         targetSdk = 30
-        versionCode = 2
-        versionName = "1.1"
+        // Bump every rebuild — Android silently rejects installs with a
+        // versionCode equal to the installed one, leaving the old auto-detect.
+        versionCode = 20
+        versionName = "1.20"
         // HY300 / Fire TV are ARM. Dropping x86 ABIs halves the APK (~45 MB),
         // which avoids "problem parsing the package" on low-RAM devices.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
