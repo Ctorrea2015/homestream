@@ -15,8 +15,8 @@ android {
         targetSdk = 30
         // Bump every rebuild — Android silently rejects installs with a
         // versionCode equal to the installed one, leaving the old auto-detect.
-        versionCode = 20
-        versionName = "1.20"
+        versionCode = 21
+        versionName = "1.21"
         // HY300 / Fire TV are ARM. Dropping x86 ABIs halves the APK (~45 MB),
         // which avoids "problem parsing the package" on low-RAM devices.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }

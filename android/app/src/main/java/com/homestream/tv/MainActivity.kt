@@ -58,6 +58,10 @@ class MainActivity : Activity() {
         setContentView(root)
         loadCatalog("movie")
         startCommandChannel()
+        // Keep the always-on listener alive while the UI is open.
+        BootReceiver.startListener(this)
+        // Execute a command handed off by the background service on boot.
+        PendingCommand.take()?.let { runOnUiThread { executeCommand(it) } }
     }
 
     /**
@@ -241,6 +245,13 @@ class MainActivity : Activity() {
         super.onNewIntent(i)
         setIntent(i)
         handleJarvisIntent(i)
+        PendingCommand.take()?.let { runOnUiThread { executeCommand(it) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        BootReceiver.startListener(this)
+        PendingCommand.take()?.let { runOnUiThread { executeCommand(it) } }
     }
 
     /** Jarvis deep link: homestream://play?url=<stream>&title=<name> */
