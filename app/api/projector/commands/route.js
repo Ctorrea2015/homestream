@@ -4,6 +4,7 @@ import {
   getProjectorCommands,
   projectorCommandHead,
   clearProjectorCommands,
+  touchProjectorHeartbeat,
 } from "@/lib/projectorChannel";
 
 export const runtime = "nodejs";
@@ -11,6 +12,11 @@ export const dynamic = "force-dynamic";
 
 /** GET /api/projector/commands?since=<id> — app polls for new commands. */
 export async function GET(request) {
+  // Each app poll is a power-state heartbeat (the app only polls while on).
+  // Only count polls from the projector app's User-Agent — diagnostic curls
+  // must not make Missy think the projector is on.
+  const ua = request.headers.get("user-agent") || "";
+  if (/HomeStreamTV/i.test(ua)) await touchProjectorHeartbeat();
   const since = Number(request.nextUrl.searchParams.get("since") || 0);
   const commands = await getProjectorCommands(since);
   return NextResponse.json({ ok: true, commands, head: await projectorCommandHead() });
