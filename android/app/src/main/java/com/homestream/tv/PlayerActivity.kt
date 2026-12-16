@@ -127,7 +127,11 @@ class PlayerActivity : Activity() {
                         hint.visibility = View.GONE
                     } else if (!userPaused && restartCount < 20) {
                         val since = if (lastPlayingAt > 0) now - lastPlayingAt else now - startedAt
-                        val limit = if (lastPlayingAt > 0) 5000L else 12000L
+                        // Fresh torrents can take 10-15s to deliver first bytes.
+                        // Give playback a generous window before calling it dead,
+                        // otherwise VLC's warm-up looks like a stall and the
+                        // watchdog shows "Reconnecting" and restarts needlessly.
+                        val limit = if (lastPlayingAt > 0) 15000L else 30000L
                         if (since > limit) {
                             restartCount++
                             lastPlayingAt = 0
