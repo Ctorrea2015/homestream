@@ -69,7 +69,10 @@ struct DownloadsView: View {
         loading = true; unreachable = false
         let got = await API(base: settings.base).torrentList()
         loading = false
-        if got.isEmpty && !(await API(base: settings.base).healthOK()) { unreachable = true }
+        // Swift forbids `await` inside the autoclosure of `&&`, so compute the
+        // health check into a local first.
+        let healthy = await API(base: settings.base).healthOK()
+        if got.isEmpty && !healthy { unreachable = true }
         torrents = got
     }
 }
