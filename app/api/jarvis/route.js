@@ -345,8 +345,9 @@ export async function POST(request) {
         await ensureProjector(command, toolCalls, steps, cfg);
           // A play command may have been enforced just now (ensureProjector).
           // If a real play succeeded, don't echo the model's "I can't do that".
-          const played = toolCalls.find((t) => t.result?.ok &&
-            ["play_movie", "play_channel", "projector_cmd"].includes(t.name));
+          const played = toolCalls.find((t) => t.result?.ok && t.name === "projector_cmd") ||
+                         toolCalls.find((t) => t.result?.ok &&
+                           ["play_movie", "play_channel"].includes(t.name));
           let finalText = out.text;
           if (played) {
             const title = played.result.name || played.result.title || played.result.command?.title || "";
@@ -375,8 +376,11 @@ export async function POST(request) {
         // Small local models sometimes narrate "I can't play movies" even after
         // play_movie succeeded. When a tool actually worked, speak a short
         // confirmation built from the tool result instead of trusting the text.
-        const hit = turnedCalls.find((c) => c.result?.ok &&
-          ["play_movie", "play_channel", "firetv_play", "projector_cmd", "mystery_roulette"].includes(c.name));
+        // Prefer projector_cmd when present — otherwise play_movie wins and
+        // Missy says "on the TV" even though it's playing on the projector.
+        const PLAY_TOOLS = ["play_movie", "play_channel", "firetv_play", "projector_cmd", "mystery_roulette"];
+        const hit = turnedCalls.find((c) => c.result?.ok && c.name === "projector_cmd") ||
+                    turnedCalls.find((c) => c.result?.ok && PLAY_TOOLS.includes(c.name));
         if (hit) {
           const title = hit.result.name || hit.result.title || hit.result.command?.title || "";
           const reply = hit.result.roulette && hit.result.reply ? hit.result.reply
