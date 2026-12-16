@@ -2,13 +2,16 @@
 """BroadLink IR sender for HomeStream Jarvis.
 
 Usage:
-  python3 broadlink_ir.py on          # HY300 projector POWER (toggle)
-  python3 broadlink_ir.py off         # same toggle code
-  python3 broadlink_ir.py volup       # volume up
-  python3 broadlink_ir.py voldown     # volume down
-  python3 broadlink_ir.py mute        # mute
-  python3 broadlink_ir.py preset-hy300    # store generated HY300 codes
-  python3 broadlink_ir.py learn on    # learn a code from a real remote
+  python3 scripts/broadlink_ir.py on          # HY300 projector POWER (toggle)
+  python3 scripts/broadlink_ir.py off         # same toggle code
+  python3 scripts/broadlink_ir.py volup       # volume up
+  python3 scripts/broadlink_ir.py voldown     # volume down
+  python3 scripts/broadlink_ir.py mute        # mute
+  python3 scripts/broadlink_ir.py preset-hy300     # store HY300 codes
+  python3 scripts/broadlink_ir.py preset-samsung   # store Samsung TV codes
+  python3 scripts/broadlink_ir.py set-code NAME BASE64  # store an exact code
+  python3 scripts/broadlink_ir.py self-learn NAME     # capture code from the app
+  python3 scripts/broadlink_ir.py learn NAME          # learn from a physical remote
 
 Config: .data/broadlink.json
   { "host": "192.168.68.57", "codes": { "on": "<base64>", ... } }
