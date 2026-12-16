@@ -6,6 +6,7 @@ struct DownloadsView: View {
     @State private var torrents: [API.TorrentItem] = []
     @State private var loading = true
     @State private var unreachable = false
+    @State private var pendingDelete: API.TorrentItem?
 
     var body: some View {
         NavigationStack {
@@ -47,10 +48,7 @@ struct DownloadsView: View {
                                 }
                                 Spacer()
                                 Button {
-                                    Task {
-                                        _ = await API(base: settings.base).deleteTorrent(t.hash, name: t.name)
-                                        await load()
-                                    }
+                                    pendingDelete = t
                                 } label: {
                                     Image(systemName: "trash").font(.subheadline).foregroundStyle(.red)
                                 }.buttonStyle(.plain)
@@ -62,6 +60,25 @@ struct DownloadsView: View {
             .navigationTitle("Downloads")
             .task { await load() }
             .refreshable { await load() }
+            .alert("Delete torrent?", isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            )) {
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+                Button("Delete & remove files", role: .destructive) {
+                    if let t = pendingDelete {
+                        Task {
+                            _ = await API(base: settings.base).deleteTorrent(t.hash, name: t.name)
+                            await load()
+                        }
+                    }
+                    pendingDelete = nil
+                }
+            } message: {
+                if let t = pendingDelete {
+                    Text("This deletes \"\(t.name)\" and its downloaded files from the Pi. This cannot be undone.")
+                }
+            }
         }
     }
 
