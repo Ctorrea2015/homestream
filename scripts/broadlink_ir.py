@@ -21,7 +21,18 @@ import time
 from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parent.parent / ".data" / "broadlink.json"
-ACTIONS = ("on", "off", "volup", "voldown", "mute")
+ACTIONS = ("on", "off", "volup", "voldown", "mute",
+           "tv_power", "tv_volup", "tv_voldown", "tv_mute", "tv_source")
+
+# Standard Samsung TV IR protocol (address 0xE0E0), generated as BroadLink
+# packets. All Samsung TVs share these command values.
+SAMSUNG_CODES = {
+    "tv_power": "JgBDAJOTEjYSNhI2EjYSNhI2EhISNhISEhISEhISEhISEhISEhI2EhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
+    "tv_volup": "JgBDAJOTEjYSNhI2EhISNhI2EhISNhISEhISEhI2EhISEhI2EhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
+    "tv_voldown": "JgBDAJOTEjYSNhI2EhISNhI2EjYSNhISEhISEhI2EhISEhISEhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
+    "tv_mute": "JgBDAJOTEhISEhISEhISNhI2EjYSNhI2EjYSNhI2EhISEhISEhISNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
+    "tv_source": "JgBDAJOTEjYSNhI2EhISEhI2EjYSNhISEhISEhI2EjYSEhISEhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
+}
 
 # Exact raw IR timings (WINLIRC_RAW, microseconds) captured from the original
 # Magcubic HY300 remote (irplus-remote/irplus-codes.github.io issue #666).
@@ -166,6 +177,14 @@ def send_hy300():
     print(f"sent verified HY300 power code to {host}")
 
 
+def preset_samsung():
+    """Store standard Samsung TV IR codes (power/volume/mute/source)."""
+    cfg = load_config()
+    cfg.setdefault("codes", {}).update(SAMSUNG_CODES)
+    save_config(cfg)
+    print(f"stored Samsung TV codes in {CONFIG}: {', '.join(SAMSUNG_CODES)}")
+
+
 def preset_online():
     """Use the exact online-found HY300 power code."""
     cfg = load_config()
@@ -264,7 +283,9 @@ def learn(action):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if len(args) == 1 and args[0] == "send-hy300":
+    if len(args) == 1 and args[0] == "preset-samsung":
+        preset_samsung()
+    elif len(args) == 1 and args[0] == "send-hy300":
         send_hy300()
     elif len(args) == 1 and args[0] == "preset-online":
         preset_online()
