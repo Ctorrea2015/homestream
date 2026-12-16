@@ -22,7 +22,8 @@ from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parent.parent / ".data" / "broadlink.json"
 ACTIONS = ("on", "off", "volup", "voldown", "mute",
-           "tv_power", "tv_volup", "tv_voldown", "tv_mute", "tv_source")
+           "tv_power", "tv_volup", "tv_voldown", "tv_mute", "tv_source",
+           "tv_chup", "tv_chdown")
 
 # Standard Samsung TV IR protocol (address 0xE0E0), generated as BroadLink
 # packets. All Samsung TVs share these command values.
@@ -32,6 +33,8 @@ SAMSUNG_CODES = {
     "tv_voldown": "JgBDAJOTEjYSNhI2EhISNhI2EjYSNhISEhISEhI2EhISEhISEhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
     "tv_mute": "JgBDAJOTEhISEhISEhISNhI2EjYSNhI2EjYSNhI2EhISEhISEhISNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
     "tv_source": "JgBDAJOTEjYSNhI2EhISEhI2EjYSNhISEhISEhI2EjYSEhISEhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
+    "tv_chup": "JgBDAJOTEjYSNhI2EjYSNhISEhISNhISEhISEhISEhISNhI2EhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
+    "tv_chdown": "JgBDAJOTEhISEhISEjYSNhI2EjYSNhI2EjYSNhISEhISEhISEhISNhI2EjYSNhI2EhISEhISEjYSNhI2EjYSNhISEhISEhINBQAAAA==",
 }
 
 # Exact raw IR timings (WINLIRC_RAW, microseconds) captured from the original
