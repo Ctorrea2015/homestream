@@ -343,8 +343,19 @@ export async function POST(request) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
+          // A play command may have been enforced just now (ensureProjector).
+          // If a real play succeeded, don't echo the model's "I can't do that".
+          const played = toolCalls.find((t) => t.result?.ok &&
+            ["play_movie", "play_channel", "projector_cmd"].includes(t.name));
+          let finalText = out.text;
+          if (played) {
+            const title = played.result.name || played.result.title || played.result.command?.title || "";
+            finalText = played.name === "projector_cmd"
+              ? `Alright, ${title || "it"} is playing on the projector.`
+              : `Alright, we're watching ${title || "it"}. Don't complain to me if you get bored.`;
+          }
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (ollama)`);
-          return NextResponse.json({ ok: true, reply: out.text, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
+          return NextResponse.json({ ok: true, reply: finalText, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
         if (!out.calls.length) break;
         const turnedCalls = [];
@@ -365,13 +376,15 @@ export async function POST(request) {
         // play_movie succeeded. When a tool actually worked, speak a short
         // confirmation built from the tool result instead of trusting the text.
         const hit = turnedCalls.find((c) => c.result?.ok &&
-          ["play_movie", "play_channel", "firetv_play", "mystery_roulette"].includes(c.name));
+          ["play_movie", "play_channel", "firetv_play", "projector_cmd", "mystery_roulette"].includes(c.name));
         if (hit) {
-          const title = hit.result.name || hit.result.title || "";
+          const title = hit.result.name || hit.result.title || hit.result.command?.title || "";
           const reply = hit.result.roulette && hit.result.reply ? hit.result.reply
             : hit.name === "firetv_play"
               ? `Alright, ${title || "it"} is on the TV. Try not to bore me.`
-              : `Alright, we're watching ${title || "it"}. Don't complain to me if you get bored.`;
+              : hit.name === "projector_cmd"
+                ? `Alright, ${title || "it"} is playing on the projector.`
+                : `Alright, we're watching ${title || "it"}. Don't complain to me if you get bored.`;
           await ensureFireTVApp(command, toolCalls, steps, cfg);
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);

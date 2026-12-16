@@ -22,12 +22,17 @@ export async function GET(request) {
       const snap = st?.snapshot || {};
       const got = Number(snap.downloaded_and_checked_bytes ?? snap.fetched_bytes ?? 0);
       const checkedPieces = Number(snap.downloaded_and_checked_pieces || 0);
+      const totalPieces = Number(t.total_pieces || 0);
       // rqbit's stats endpoint has no total_bytes field, and /torrents has no
-      // size/progress. Derive total from piece size (checked bytes / checked
-      // pieces) × total_pieces so progress/size aren't stuck at 0.
-      const pieceSize = checkedPieces > 0 ? got / checkedPieces : 0;
+      // size/progress. Derive total from piece size × total_pieces. Prefer
+      // checked bytes/pieces, then fetched bytes/pieces, then 8 MiB (rqbit's
+      // default) so a fresh torrent shows real size/progress before any piece
+      // finishes verifying.
+      let pieceSize = checkedPieces > 0 ? got / checkedPieces : 0;
+      if (!pieceSize && checkedPieces > 0 && snap.fetched_bytes) pieceSize = Number(snap.fetched_bytes) / checkedPieces;
+      if (!pieceSize) pieceSize = 8 * 1048576; // rqbit default piece size
       const total = Number(snap.total_bytes || 0) ||
-                    (pieceSize > 0 ? Math.round(pieceSize * Number(t.total_pieces || 0)) : 0) ||
+                    Math.round(pieceSize * totalPieces) ||
                     Number(t.size || 0);
       const progress = total > 0 ? Math.min(100, Math.round((got / total) * 100)) : Math.round(Number(t.progress || 0) * 100);
       const speed = String(st?.download_speed?.human_readable || "0 MiB/s");
