@@ -26,6 +26,32 @@ const TV_CUE = /\b(on|to|onto|for)\s+(the\s+)?(tv|telly|television|fire\s?tv|fir
 // send a media key. Small local models routinely call firetv_control "play".
 const APP_CUE = /\b(open|launch|start|go to|switch to)\s+(netflix|youtube|plex|vlc|hulu|disney|disney\+|prime|prime video|homestream)\b/i;
 
+// "Samsung TV" commands must route to the tv_control IR tool deterministically
+// — the tiny local model frequently answers without calling any tool.
+const SAMSUNG_CUE = /\b(samsung\s*(tv|television)|tv\s*volume)\b/i;
+async function ensureSamsungTV(command, toolCalls, steps, cfg) {
+  if (!SAMSUNG_CUE.test(String(command || ""))) return;
+  if (toolCalls.some((t) => t.name === "tv_control")) return;
+  const raw = String(command || "").toLowerCase();
+  let action = null;
+  if (/\b(channel\s*up|ch\s*up|next\s*channel)\b/.test(raw)) action = "channel_up";
+  else if (/\b(channel\s*down|ch\s*down|prev(ious)?\s*channel)\b/.test(raw)) action = "channel_down";
+  else if (/\b(volume\s*up|vol\s*up|louder)\b/.test(raw)) action = "volume_up";
+  else if (/\b(volume\s*down|vol\s*down|quieter)\b/.test(raw)) action = "volume_down";
+  else if (/\bmute\b/.test(raw)) action = "mute";
+  else if (/\b(source|input)\b/.test(raw)) action = "source";
+  else if (/\b(turn\s*(it\s*)?(on|off)|power)\b/.test(raw)) action = "power";
+  if (!action) return;
+  try {
+    const result = await runTool("tv_control", { action }, cfg);
+    toolCalls.push({ name: "tv_control", args: { action }, result });
+    steps.push({ name: "tv_control", ok: !!result.ok, detail: result.error || result.output || "" });
+    console.log(`[jarvis] enforced samsung tv ${action} (${result.ok ? "ok" : "failed"})`);
+  } catch (e) {
+    toolCalls.push({ name: "tv_control", args: { action }, result: { ok: false } });
+  }
+}
+
 // "on the projector" must route to the HomeStream app on the projector via the
 // command channel — not to the Fire TV (TV_CUE doesn't match "projector").
 const PROJECTOR_CUE = /\bprojector\b/i;
@@ -299,6 +325,7 @@ export async function POST(request) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
+        await ensureSamsungTV(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (gemini)`);
           const rouletteReply = toolCalls.find((t) => t.result?.roulette && t.result?.reply)?.result.reply;
           return NextResponse.json({ ok: true, reply: rouletteReply || text || "Done.", steps, toolCalls, provider: "gemini" });
@@ -323,6 +350,7 @@ export async function POST(request) {
         await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
+        await ensureSamsungTV(command, toolCalls, steps, cfg);
         return NextResponse.json({ ok: true, reply: "I ran your request but hit the step limit.", steps, toolCalls, provider: "gemini" });
       }
       console.log(`[jarvis] Gemini quota exhausted (${genError.slice(0, 80)}) — falling back to local Ollama`);
@@ -343,6 +371,7 @@ export async function POST(request) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
+        await ensureSamsungTV(command, toolCalls, steps, cfg);
           // A play command may have been enforced just now (ensureProjector).
           // If a real play succeeded, don't echo the model's "I can't do that".
           const played = toolCalls.find((t) => t.result?.ok && t.name === "projector_cmd") ||
@@ -393,11 +422,13 @@ export async function POST(request) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
+        await ensureSamsungTV(command, toolCalls, steps, cfg);
           return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
       }
       await ensureFireTV(command, toolCalls, steps, cfg);
       await ensureProjector(command, toolCalls, steps, cfg);
+      await ensureSamsungTV(command, toolCalls, steps, cfg);
       return NextResponse.json({ ok: true, reply: "Done (local model).", steps, toolCalls, provider: "ollama" });
     } catch (e) {
       console.error("[jarvis] Ollama failed:", String(e?.stack || e).slice(0, 300));
