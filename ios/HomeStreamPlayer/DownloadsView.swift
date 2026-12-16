@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Live view of what the Pi is torrenting — progress, speed, peers.
 struct DownloadsView: View {
@@ -7,6 +8,7 @@ struct DownloadsView: View {
     @State private var loading = true
     @State private var unreachable = false
     @State private var pendingDelete: API.TorrentItem?
+    @State private var tick = 0
 
     var body: some View {
         NavigationStack {
@@ -60,6 +62,12 @@ struct DownloadsView: View {
             .navigationTitle("Downloads")
             .task { await load() }
             .refreshable { await load() }
+            .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
+                tick += 1
+            }
+            .onChange(of: tick) { _ in
+                Task { await load() }
+            }
             .alert("Delete torrent?", isPresented: Binding(
                 get: { pendingDelete != nil },
                 set: { if !$0 { pendingDelete = nil } }
