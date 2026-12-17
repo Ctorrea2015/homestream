@@ -31,13 +31,13 @@ ACTIONS = ("on", "off", "volup", "voldown", "mute",
 # Standard Samsung TV IR protocol (address 0xE0E0), generated as BroadLink
 # packets. All Samsung TVs share these command values.
 SAMSUNG_CODES = {
-    "tv_power": "JgBDAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EhISEhISEhISEhISEhISEhISEhISEhINBQAAAA==",
-    "tv_volup": "JgBDAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhI2EhISEhISEhISEhISEjYSEhISEhISEhINBQAAAA==",
-    "tv_voldown": "JgBDAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhI2EhISEhISEhISEhISEjYSEhISEhISEhINBQAAAA==",
-    "tv_mute": "JgBDAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhISEhISEhI2EhISEhISEjYSNhI2EjYSEhISEhISEhINBQAAAA==",
-    "tv_source": "JgBDAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhISEhISEhISEhISEhISEjYSNhISEhISEhINBQAAAA==",
-    "tv_chup": "JgBDAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EhISEhISEhISEhISEhISEhISEhISEhINBQAAAA==",
-    "tv_chdown": "JgBDAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhISEhISNhI2EhISEhISEjYSNhI2EhISEhISEhISEhINBQAAAA==",
+    "tv_power": "JgBFAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EhISEhISEhISEhISEhISEhISEhISEhINBQAAAA==",
+    "tv_volup": "JgBFAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhI2EhISEhISEhISEhISEjYSEhISEhISEhINBQAAAA==",
+    "tv_voldown": "JgBFAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhI2EhISEhISEhISEhISEjYSEhISEhISEhINBQAAAA==",
+    "tv_mute": "JgBFAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhISEhISEhI2EhISEhISEjYSNhI2EjYSEhISEhISEhINBQAAAA==",
+    "tv_source": "JgBFAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhISEhISEhISEhISEhISEjYSNhISEhISEhINBQAAAA==",
+    "tv_chup": "JgBFAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EhISEhISEhISEhISEhISEhISEhISEhINBQAAAA==",
+    "tv_chdown": "JgBFAJOTEjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSNhI2EjYSEhISEhISNhI2EhISEhISEjYSNhI2EhISEhISEhISEhINBQAAAA==",
 }
 
 # Exact raw IR timings (WINLIRC_RAW, microseconds) captured from the original
@@ -63,7 +63,9 @@ def lirc_to_broadlink(pulses):
             data += bytearray([0x00])
             data += struct.pack('>H', n)
     packet = bytearray([0x26, 0x00])  # IR, no repeats
-    packet += struct.pack('<H', len(data))
+    # Length field includes the 2-byte terminator (0d 05). The old code used
+    # len(data) which left it 2 short — every generated IR code was malformed.
+    packet += struct.pack('<H', len(data) + 2)
     packet += data
     packet += bytearray([0x0d, 0x05])  # terminator
     remainder = (len(packet) + 4) % 16  # send_data prepends 4 bytes
