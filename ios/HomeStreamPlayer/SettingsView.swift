@@ -15,6 +15,14 @@ struct SettingsView: View {
                     Button("🔍 Auto-detect Pi (no IP needed)") { Task { await discover() } }
                     if !status.isEmpty { Text(status).font(.caption) }
                 }
+                Section("Missy language") {
+                    Picker("Understand", selection: $settings.speechLanguage) {
+                        Text("English & Spanish").tag("both")
+                        Text("English only").tag("en-US")
+                        Text("Spanish only").tag("es-ES")
+                    }
+                    Text("Missy replies in English either way.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Devices") {
                     NavigationLink("Connect Fire TV") { DeviceConnectView() }
                 }

@@ -7,9 +7,14 @@ final class Settings: ObservableObject {
     @Published var serverURL: String {
         didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
     }
+    /// Language Missy listens for. Replies are always spoken in English.
+    @Published var speechLanguage: String {
+        didSet { UserDefaults.standard.set(speechLanguage, forKey: "speechLanguage") }
+    }
     init() {
         self.serverURL = UserDefaults.standard.string(forKey: "serverURL")
             ?? "http://100.93.204.117:3000" // Tailscale default; change to LAN if preferred
+        self.speechLanguage = UserDefaults.standard.string(forKey: "speechLanguage") ?? "both"
     }
     var base: URL { URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines))! }
 }

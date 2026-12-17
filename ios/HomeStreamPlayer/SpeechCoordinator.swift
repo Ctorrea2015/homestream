@@ -13,9 +13,16 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     @Published var speaking = false
     @Published var errorText = ""
 
-    private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
+    // Both recognizers run in parallel so Missy understands English or Spanish
+    // without a manual switch. The higher-confidence transcript wins.
+    private let speechRecognizers = [
+        SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
+        SFSpeechRecognizer(locale: Locale(identifier: "es-ES")),
+    ].compactMap { $0 }
+    private var recognitionRequests: [SFSpeechAudioBufferRecognitionRequest] = []
+    private var recognitionTasks: [SFSpeechRecognitionTask] = []
+    private var bestTranscript = ""
+    private var bestConfidence: Float = 0
     private let audioEngine = AVAudioEngine()
     private let synthesizer = AVSpeechSynthesizer()
     private var finalDelivered = false
@@ -35,7 +42,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
 
     override init() {
         super.init()
-        speechRecognizer?.delegate = self
+        speechRecognizers.forEach { $0.delegate = self }
         synthesizer.delegate = self
     }
 
@@ -53,48 +60,66 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     }
 
     /// Start listening; recognized words stream into `transcript`.
+    /// English and Spanish recognizers run in parallel — the one with the
+    /// higher transcription confidence wins, so either language works.
     func startListening() async {
         errorText = ""
-        guard await authorize(), let recognizer = speechRecognizer, recognizer.isAvailable else {
-            if errorText.isEmpty { errorText = "Speech recognition unavailable" }
+        guard await authorize() else { return }
+        let available = speechRecognizers.filter { $0.isAvailable }
+        guard !available.isEmpty else {
+            errorText = "Speech recognition unavailable"
             return
         }
-        recognitionTask?.cancel()
-        recognitionTask = nil
+        recognitionTasks.forEach { $0.cancel() }
+        recognitionTasks = []
+        recognitionRequests = []
         finalizeTimer?.cancel()
         silenceTask?.cancel()
         finalDelivered = false
         transcript = ""
         finalText = ""
+        bestTranscript = ""
+        bestConfidence = 0
 
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
 
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        recognitionRequest = request
-
         let inputNode = audioEngine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            request.append(buffer)
+
+        for recognizer in available {
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            recognitionRequests.append(request)
+            let task = recognizer.recognitionTask(with: request) { [weak self] result, _ in
+                guard let self = self, let r = result else { return }
+                Task { @MainActor in
+                    let text = r.bestTranscription.formattedString
+                    // Mean confidence across segments — higher wins between
+                    // the English and Spanish recognizers.
+                    let segs = r.bestTranscription.segments
+                    let conf = segs.isEmpty ? 0 : segs.reduce(Float(0)) { $0 + $1.confidence } / Float(segs.count)
+                    if !text.isEmpty, conf >= self.bestConfidence {
+                        self.bestConfidence = conf
+                        self.bestTranscript = text
+                        self.transcript = text
+                    }
+                    if r.isFinal { self.finish() }
+                }
+            }
+            recognitionTasks.append(task)
+        }
+
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            guard let self = self else { return }
+            for request in self.recognitionRequests { request.append(buffer) }
         }
         audioEngine.prepare()
         do { try audioEngine.start() }
         catch { errorText = "Audio error: \(error.localizedDescription)"; stopListening(); return }
 
         listening = true
-        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, err in
-            guard let self = self else { return }
-            Task { @MainActor in
-                if let r = result {
-                    self.transcript = r.bestTranscription.formattedString
-                    if r.isFinal { self.finish(); return }
-                }
-                if err != nil { self.finish() }
-            }
-        }
     }
 
     /// Stop automatically once the speaker has been quiet for ~1.2s. The
@@ -116,9 +141,9 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     /// the recognizer's final result. Grabbing the partial transcript here
     /// lost short commands like "hi".
     func stopListening() {
-        if !listening && recognitionTask == nil && recognitionRequest == nil { return }
-        recognitionRequest?.endAudio()
-        recognitionRequest = nil
+        if !listening && recognitionTasks.isEmpty && recognitionRequests.isEmpty { return }
+        recognitionRequests.forEach { $0.endAudio() }
+        recognitionRequests = []
         finalizeTimer?.cancel()
         finalizeTimer = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)   // safety net
@@ -136,12 +161,13 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
         }
-        let task = recognitionTask
-        recognitionTask = nil       // clear before cancel → reentrant callback bails
-        task?.cancel()
+        let tasks = recognitionTasks
+        recognitionTasks = []       // clear before cancel → reentrant callback bails
+        tasks.forEach { $0.cancel() }
         listening = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (bestTranscript.isEmpty ? transcript : bestTranscript)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
         if !text.isEmpty { finalText = text }
     }

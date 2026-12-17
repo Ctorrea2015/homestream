@@ -444,7 +444,7 @@ struct JarvisView: View {
         busy = true; error = ""; reply = ""; steps = []
         lastAskProducedStream = false
         if autoSpeak { speech.playAck() }
-        let result = await API(base: settings.base).jarvis(text)
+        let result = await API(base: settings.base).jarvis(text, language: settings.speechLanguage)
         reply = result.reply; steps = result.steps; error = result.error ?? ""
         busy = false
         if result.streamURL != nil { lastAskProducedStream = true }

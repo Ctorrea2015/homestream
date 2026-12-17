@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat } from "@/lib/jarvis";
+import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaText } from "@/lib/jarvis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +15,14 @@ const SYSTEM_PROMPT =
   `Use firetv_play ONLY to cast a specific movie/channel that a play_movie or play_channel tool just resolved. ` +
   `For play, pause, stop, rewind, forward, volume, home or back on whatever is ALREADY on the TV, use firetv_control. ` +
   `Never call firetv_play without a real streamUrl from a play tool.`;
+
+/** System prompt with a language hint. Missy always REPLIES in English. */
+function systemPrompt(language) {
+  const hint = /spanish|es-/i.test(String(language || ""))
+    ? ` The user may speak in English OR Spanish. Understand both, but always REPLY in English.`
+    : ` The user speaks English. Always reply in English.`;
+  return SYSTEM_PROMPT + hint;
+}
 
 // "on the TV / Firestick / cast it" must ALWAYS launch on the Fire TV.
 // Gemini 3.x sometimes calls play_channel and then just narrates "playing on
@@ -243,10 +251,27 @@ export async function POST(request) {
   const tStart = Date.now();
   let body = {};
   try { body = await request.json(); } catch {}
-  const command = String(body?.command || "").trim().slice(0, 500);
+  let command = String(body?.command || "").trim().slice(0, 500);
   if (!command) return NextResponse.json({ error: "Provide a command" }, { status: 400 });
+  // Speech language hint from the app. Missy always REPLIES in English; this
+  // only tells the model which language(s) the command may be in.
+  const speechLanguage = String(body?.language || "both");
 
   const cfg = await jarvisConfig();
+  // Spanish commands are translated to English up front so every downstream
+  // routing guard, title extractor and tool arg stays in the language they
+  // were built for. English commands pass through untouched (zero latency).
+  if (/spanish|es-/i.test(speechLanguage)) {
+    const translated = await ollamaText({
+      base: cfg.ollama.base, model: cfg.ollama.model,
+      system: "Translate the user's command to plain English. Output ONLY the English translation, no explanation, no quotes.",
+      prompt: command, timeoutMs: 6000,
+    }).catch(() => "");
+    if (translated) {
+      console.log(`[jarvis] es->en: "${command}" => "${translated}"`);
+      command = translated.slice(0, 500);
+    }
+  }
   const toolCalls = [];
   const steps = [];
   // Deterministic state-report sync — must run before the model, which can't
@@ -293,7 +318,7 @@ export async function POST(request) {
             // Hard cap per model. Gemini occasionally hangs for 30-50s
             // instead of failing fast — that was the "timeout" symptom.
             res = await Promise.race([
-              ai.models.generateContent({ model, contents, config: { tools: JARVIS_TOOLS, systemInstruction: SYSTEM_PROMPT } }),
+              ai.models.generateContent({ model, contents, config: { tools: JARVIS_TOOLS, systemInstruction: systemPrompt(speechLanguage) } }),
               new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("model response timeout")), 8000); }),
             ]);
             if (Date.now() - started > 8000) {
@@ -363,7 +388,7 @@ export async function POST(request) {
   // ---- Ollama local fallback (zero quota, offline) -----------------------
   if (cfg.ollama.enabled) {
     try {
-      const messages = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: command }];
+      const messages = [{ role: "system", content: systemPrompt(speechLanguage) }, { role: "user", content: command }];
       for (let turn = 0; turn < 6; turn++) {
         const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
         if (out.text && !out.calls.length) {

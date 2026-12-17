@@ -282,11 +282,11 @@ struct API {
     /// Jarvis — natural language command to the Pi's AI agent.
     /// Returns the reply, tool steps, and any stream URL from play_movie so the
     /// iPhone can open the player directly ("Jarvis, play X" plays here).
-    func jarvis(_ command: String) async -> (reply: String, steps: [String], streamURL: String?, streamTitle: String?, engine: String?, error: String?) {
+    func jarvis(_ command: String, language: String = "both") async -> (reply: String, steps: [String], streamURL: String?, streamTitle: String?, engine: String?, error: String?) {
         var req = URLRequest(url: base.appendingPathComponent("/api/jarvis"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["command": command])
+        req.httpBody = try? JSONEncoder().encode(["command": command, "language": language])
         // Movie commands can take 90s (torrent resolver + engine fallbacks).
         // URLSession's 60s default made those look like "couldn't reach".
         req.timeoutInterval = 180
