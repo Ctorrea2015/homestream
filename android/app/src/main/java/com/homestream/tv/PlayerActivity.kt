@@ -101,8 +101,20 @@ class PlayerActivity : Activity() {
         setContentView(root)
 
         try {
-            // Minimal options first — some Fire OS builds reject extra flags.
-            libvlc = LibVLC(this, arrayListOf("--no-video-title-show"))
+            // Network buffering: the Pi serves torrents over LAN, and fresh
+            // torrents have slow first bytes. Without a real cache, VLC stalls
+            // on every gap and the watchdog shows "Reconnecting". A 3s cache
+            // smooths this out. These flags are safe on Android 11 (HY300) and
+            // Fire OS — they're plain libVLC core options.
+            libvlc = LibVLC(this, arrayListOf(
+                "--no-video-title-show",
+                "--network-caching=3000",
+                "--file-caching=3000",
+                "--live-caching=3000",
+                "--clock-synchro=0",
+                "--drop-late-frames",
+                "--skip-frames"
+            ))
             player = MediaPlayer(libvlc).apply {
                 attachViews(video, null, false, false)
             }
