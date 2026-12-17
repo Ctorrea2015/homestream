@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaText } from "@/lib/jarvis";
+import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaText, ollamaTranslate } from "@/lib/jarvis";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,10 +16,17 @@ const SYSTEM_PROMPT =
   `For play, pause, stop, rewind, forward, volume, home or back on whatever is ALREADY on the TV, use firetv_control. ` +
   `Never call firetv_play without a real streamUrl from a play tool.`;
 
-/** System prompt with a language hint. Missy always REPLIES in English. */
+/** Translate a model reply into Spanish when the user spoke Spanish, so
+ *  Missy replies in the same language. English commands pass through. */
+async function localizeReply(text, cfg, spokeSpanish) {
+  if (!spokeSpanish || !text) return text;
+  return ollamaTranslate(text, "Spanish", cfg.ollama.base, cfg.ollama.model).catch(() => text);
+}
+
+/** System prompt with a language hint. Missy replies in the language spoken. */
 function systemPrompt(language) {
   const hint = /spanish|es-/i.test(String(language || ""))
-    ? ` The user may speak in English OR Spanish. Understand both, but always REPLY in English.`
+    ? ` The user may speak in English OR Spanish. Understand both. REPLY in whichever language the user just used.`
     : ` The user speaks English. Always reply in English.`;
   return SYSTEM_PROMPT + hint;
 }
@@ -258,10 +265,15 @@ export async function POST(request) {
   const speechLanguage = String(body?.language || "both");
 
   const cfg = await jarvisConfig();
+  // Detect the language actually spoken before translating. Spanish has
+  // distinctive accents and common words; this also works when the app is
+  // set to "both" (the normal mode).
+  const spokenSpanish = /\b(enciende|apaga|reproduce|reproduzca|pon|pausa|pausar|det[eé]n|para|retrocede|avanza|sube|baja|silencia|silenciar|volumen|canal|proyector|tele(visi[oó]n)?|por favor|hola|missy)\b|[áéíóúñ¿¡]/i.test(command) ||
+                        /es-|spanish/i.test(speechLanguage);
   // Spanish commands are translated to English up front so every downstream
   // routing guard, title extractor and tool arg stays in the language they
   // were built for. English commands pass through untouched (zero latency).
-  if (/spanish|es-/i.test(speechLanguage)) {
+  if (spokenSpanish) {
     const translated = await ollamaText({
       base: cfg.ollama.base, model: cfg.ollama.model,
       system: "Translate the user's command to plain English. Output ONLY the English translation, no explanation, no quotes.",
@@ -278,7 +290,7 @@ export async function POST(request) {
   // reliably distinguish "the projector is off" from a power request.
   if (await handleProjectorReport(command, toolCalls, steps, cfg)) {
     return NextResponse.json({
-      ok: true, reply: "Noted. I'll keep track.", steps, toolCalls, provider: "sync",
+      ok: true, reply: await localizeReply("Noted. I'll keep track.", cfg, spokenSpanish), steps, toolCalls, provider: "sync",
     });
   }
   // Build stream URLs for the device that asked (Tailscale IP for iPhone,
@@ -353,7 +365,8 @@ export async function POST(request) {
         await ensureSamsungTV(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (gemini)`);
           const rouletteReply = toolCalls.find((t) => t.result?.roulette && t.result?.reply)?.result.reply;
-          return NextResponse.json({ ok: true, reply: rouletteReply || text || "Done.", steps, toolCalls, provider: "gemini" });
+          const geminiReply = await localizeReply(rouletteReply || text || "Done.", cfg, spokenSpanish);
+          return NextResponse.json({ ok: true, reply: geminiReply, steps, toolCalls, provider: "gemini" });
         }
         // Gemini 3.x requires original parts (with thoughtSignature) back.
         contents.push({ role: "model", parts });
@@ -410,7 +423,8 @@ export async function POST(request) {
               : `Alright, we're watching ${title || "it"}. Don't complain to me if you get bored.`;
           }
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (ollama)`);
-          return NextResponse.json({ ok: true, reply: finalText, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
+          const ollamaReply = await localizeReply(finalText, cfg, spokenSpanish);
+          return NextResponse.json({ ok: true, reply: ollamaReply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
         if (!out.calls.length) break;
         const turnedCalls = [];
