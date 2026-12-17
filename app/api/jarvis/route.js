@@ -268,8 +268,10 @@ export async function POST(request) {
   // Detect the language actually spoken before translating. Spanish has
   // distinctive accents and common words; this also works when the app is
   // set to "both" (the normal mode).
-  const spokenSpanish = /\b(enciende|apaga|reproduce|reproduzca|pon|pausa|pausar|det[eé]n|para|retrocede|avanza|sube|baja|silencia|silenciar|volumen|canal|proyector|tele(visi[oó]n)?|por favor|hola|missy)\b|[áéíóúñ¿¡]/i.test(command) ||
-                        /es-|spanish/i.test(speechLanguage);
+  // NOTE: don't include "missy"/"hola" — "Missy, ..." prefixes English
+  // commands too. Spanish verbs and accented chars are enough to detect it.
+  const spokenSpanish = /\b(enciende|apaga|reproduce|reproduzca|pausa|pausar|det[eé]n|retrocede|avanza|sube|baja|silencia|silenciar|volumen|canal|proyector|tele(visi[oó]n)?|por favor|proyecci[oó]n)\b|[áéíóúñ¿¡]/i.test(command) ||
+                        /^es-|spanish/i.test(speechLanguage);
   // Spanish commands are translated to English up front so every downstream
   // routing guard, title extractor and tool arg stays in the language they
   // were built for. English commands pass through untouched (zero latency).
