@@ -378,7 +378,6 @@ export async function POST(request) {
         const text = parts.filter((p) => p.text).map((p) => p.text).join("\n").trim();
         if (!calls.length) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
-          await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
         await ensureSamsungTV(command, toolCalls, steps, cfg);
@@ -425,7 +424,6 @@ export async function POST(request) {
       for (let turn = 0; turn < 6; turn++) {
         const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
         if (out.text && !out.calls.length) {
-          await ensureFireTVApp(command, toolCalls, steps, cfg);
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
@@ -477,7 +475,6 @@ export async function POST(request) {
               : hit.name === "projector_cmd"
                 ? `Alright, ${title || "it"} is playing on the projector.`
                 : `Alright, we're watching ${title || "it"}. Don't complain to me if you get bored.`;
-          await ensureFireTVApp(command, toolCalls, steps, cfg);
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);

@@ -281,8 +281,15 @@ const qbb = {
     const t = await qbb.byKey(id);
     if (!t) throw new Error("no such torrent");
     const raw = await qbFind(t.info_hash);
+    const total = Number(raw.total_size || 0);
+    const done = Number(raw.downloaded || 0);
     return {
-      snapshot: { fetched_bytes: raw.downloaded || 0, downloaded_and_checked_bytes: raw.downloaded || 0,
+      // total_bytes + finished are required by the resolver's and seeder
+      // gate's "finished torrent = 0 peers but ALL data" checks. qB's info
+      // gives total_size and progress — derive both here.
+      total_bytes: total,
+      finished: total > 0 && done >= total * 0.98,
+      snapshot: { total_bytes: total, fetched_bytes: done, downloaded_and_checked_bytes: done,
         peer_stats: { live: (raw.num_leechs || 0) + (raw.num_seeds || 0), live_seeders: raw.num_seeds || 0, seen: 0 } },
       download_speed: { human_readable: `${((raw.dlspeed || 0) / 1048576).toFixed(2)} MiB/s` },
       time_remaining: { human_readable: `${raw.eta || 0}s` },

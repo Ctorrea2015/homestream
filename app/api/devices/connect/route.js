@@ -35,13 +35,13 @@ export async function POST(request) {
   const r = await run(adbPath, ["connect", host], 12000);
   const ok = r.ok || /already connected|connected to/i.test(r.output);
   if (!ok || /unable to connect|refused|offline/i.test(r.output)) {
-    return NextResponse.json({ ok: false, error: `Couldn't connect: ${r.output.slice(0, 160)}`, status: 502 });
+    return NextResponse.json({ ok: false, error: `Couldn't connect: ${r.output.slice(0, 160)}` }, { status: 502 });
   }
   // Verify the device is actually online (adapters can report "connected"
   // with an offline entry).
   const list = await run(adbPath, ["devices"], 8000);
   if (!new RegExp(host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s+device").test(list.output)) {
-    return NextResponse.json({ ok: false, error: `Device offline: ${list.output.slice(0, 160)}`, status: 502 });
+    return NextResponse.json({ ok: false, error: `Device offline: ${list.output.slice(0, 160)}` }, { status: 502 });
   }
   cfg.firetv = {
     ...(cfg.firetv || {}), enabled: true, host, adbPath,

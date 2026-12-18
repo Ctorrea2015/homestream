@@ -310,12 +310,15 @@ struct API {
         let r = (try? JSONDecoder().decode(R.self, from: data))
         if code != 200 { return ("", [], nil, nil, nil, r?.error ?? "HTTP \(code)") }
         let lines = (r?.steps ?? []).map { s in "\(s.ok == true ? "✅" : "⚠️") \(s.name ?? "")\(s.detail.map { " — \($0)" } ?? "")" }
-        // play_movie (torrents), play_channel (live TV), play_team (sports)
-        // and mystery_roulette all return streamUrls — open the player for all.
-        let played = (r?.toolCalls ?? []).first { t in
+        // Prefer a resolved movie/episode over a live channel. Missy can append
+        // a corrected play_movie AFTER a mis-routed play_channel (season/episode
+        // requests) — picking .first opened the 24/7 channel instead of the show.
+        let playable = { (t: T) -> Bool in
             (t.name == "play_movie" || t.name == "play_channel" || t.name == "play_team" || t.name == "mystery_roulette") &&
             t.result?.ok == true && (t.result?.streamUrl ?? "").isEmpty == false
         }
+        let played = (r?.toolCalls ?? []).first(where: { $0.name == "play_movie" && playable($0) }) ??
+            (r?.toolCalls ?? []).first(where: playable)
         let title = played?.result?.title ?? played?.result?.name
         // If Jarvis launched this on the Fire TV, don't ALSO start it on the
         // iPhone — double audio and a bogus "Playing on this iPhone" step.

@@ -157,7 +157,7 @@ async function resolve(request, body) {
   // Hard size cap: a 30 GB season/complete pack pinned all 4 Pi cores for
   // minutes while hashing — load 15+ and the whole server went unresponsive.
   // The Pi can only realistically stream small single-episode files. Skip
-  // anything over 10 GB entirely (unless it's the ONLY option — then try it).
+  // anything over 5 GB entirely (unless it's the ONLY option — then try it).
   const small = (s) => {
     const t = String(s.title || "");
     // Parse GB in any format: "30 GB", "30GB", "💾 30 GB", "30.5 GB".
@@ -353,7 +353,10 @@ async function resolve(request, body) {
               errors.push(`${infoHash.slice(0, 10)}: 0 peers (${engine}) — skipping`);
               // Forget the rejected torrent so it doesn't linger and compete
               // with the candidate that actually plays.
-              try { await fetch(`http://127.0.0.1:3031/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
+              // Delete from the engine that actually loaded it — rqbit is on
+              // 3030, Riptide on 3031; hard-coding 3031 left rejected rqbit
+              // torrents loading and competing for bandwidth.
+              try { await fetch(`${(host || "http://127.0.0.1:3031").replace(/\/$/, "")}/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
               continue; // next ranked candidate — no byte-wait needed
             }
           } else {
