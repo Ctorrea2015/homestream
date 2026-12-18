@@ -154,6 +154,22 @@ async function resolve(request, body) {
   if (languageOK.length) candidates = languageOK;
   if (beforeLang !== candidates.length) console.log(`[resolve] language filter: ${beforeLang} -> ${candidates.length} sources`);
 
+  // Hard size cap: a 30 GB season/complete pack pinned all 4 Pi cores for
+  // minutes while hashing — load 15+ and the whole server went unresponsive.
+  // The Pi can only realistically stream small single-episode files. Skip
+  // anything over 10 GB entirely (unless it's the ONLY option — then try it).
+  const small = (s) => {
+    const t = String(s.title || "");
+    const gb = /(\d+(?:\.\d+)?)\s*[Gg][bB]/.exec(t);
+    return !gb || Number(gb[1]) <= 10;
+  };
+  const smallCandidates = candidates.filter(small);
+  if (smallCandidates.length) {
+    if (smallCandidates.length !== candidates.length)
+      console.log(`[resolve] size cap: ${candidates.length} -> ${smallCandidates.length} sources (skipped >10 GB packs)`);
+    candidates = smallCandidates;
+  }
+
   // 3. rank, 4. pre-load into rqbit (the PRIMARY engine) so playback starts
   //    instantly. qB is only the fallback if rqbit can't load the source.
   //    Both engines return the SAME /api/torrent/stream URL (abs) — but
