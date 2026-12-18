@@ -12,6 +12,9 @@ const SYSTEM_PROMPT =
   `A little eye-roll humor is welcome ("Alright, we're watching X. Don't complain to me if you get bored."). ` +
   `Your replies are read aloud, so keep them punchy. ` +
   `If asked who you are, say you are ${ASSISTANT_NAME}. ` +
+  `CRITICAL: if the user says "season", "episode", "S01E01" or similar, it is a TV SHOW — ` +
+  `always call play_movie with season/episode. NEVER call play_channel for a title with an episode number ` +
+  `(a 24/7 IPTV channel is NOT the requested episode). ` +
   `Use firetv_play ONLY to cast a specific movie/channel that a play_movie or play_channel tool just resolved. ` +
   `For play, pause, stop, rewind, forward, volume, home or back on whatever is ALREADY on the TV, use firetv_control. ` +
   `Never call firetv_play without a real streamUrl from a play tool.`;
@@ -246,6 +249,20 @@ async function handleProjectorReport(command, toolCalls, steps, cfg) {
   return true;
 }
 
+/** A season/episode request is a TV SHOW — never a 24/7 IPTV channel.
+ *  Small models mis-route these to play_channel; fix it server-side. */
+async function correctEpisodeRequest(command, toolCalls, steps, cfg) {
+  if (!/\b(season|episode|s\d{1,2}e\d{1,3})\b/i.test(String(command))) return;
+  if (!toolCalls.some((t) => t.name === "play_channel")) return;
+  const title = titleFromCommand(command, toolCalls);
+  const s = (/\bseason\s+(\d+)/i.exec(command) || /\bs(\d{1,2})e/i.exec(command) || [])[1];
+  const e = (/\bepisode\s+(\d+)/i.exec(command) || /\bs\d{1,2}e(\d+)/i.exec(command) || [])[1];
+  console.log(`[jarvis] episode correction: play_channel -> series ${title} S${s || "?"}E${e || "?"}`);
+  const result = await runTool("play_movie", { title, type: "series", season: s, episode: e }, cfg, command);
+  toolCalls.push({ name: "play_movie", args: { title, type: "series", season: s, episode: e }, result });
+  steps.push({ name: "play_movie", ok: !!result.ok, detail: result.error || "" });
+}
+
 /**
  * POST /api/jarvis  { command: "Jarvis, play Fear Factor" }
  *
@@ -365,6 +382,7 @@ export async function POST(request) {
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
         await ensureSamsungTV(command, toolCalls, steps, cfg);
+        await correctEpisodeRequest(command, toolCalls, steps, cfg);
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (gemini)`);
           const rouletteReply = toolCalls.find((t) => t.result?.roulette && t.result?.reply)?.result.reply;
           const geminiReply = await localizeReply(rouletteReply || text || "Done.", cfg, spokenSpanish);
@@ -464,6 +482,7 @@ export async function POST(request) {
         await ensureFireTV(command, toolCalls, steps, cfg);
         await ensureProjector(command, toolCalls, steps, cfg);
         await ensureSamsungTV(command, toolCalls, steps, cfg);
+        await correctEpisodeRequest(command, toolCalls, steps, cfg);
           return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
         }
       }
