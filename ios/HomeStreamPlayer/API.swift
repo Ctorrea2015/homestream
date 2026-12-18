@@ -313,12 +313,14 @@ struct API {
         // Prefer a resolved movie/episode over a live channel. Missy can append
         // a corrected play_movie AFTER a mis-routed play_channel (season/episode
         // requests) — picking .first opened the 24/7 channel instead of the show.
-        let playable = { (t: T) -> Bool in
-            (t.name == "play_movie" || t.name == "play_channel" || t.name == "play_team" || t.name == "mystery_roulette") &&
-            t.result?.ok == true && (t.result?.streamUrl ?? "").isEmpty == false
+        let calls = r?.toolCalls ?? []
+        let isPlayable = { (name: String?, url: String?) -> Bool in
+            (name == "play_movie" || name == "play_channel" || name == "play_team" || name == "mystery_roulette") &&
+            (url ?? "").isEmpty == false
         }
-        let played = (r?.toolCalls ?? []).first(where: { $0.name == "play_movie" && playable($0) }) ??
-            (r?.toolCalls ?? []).first(where: playable)
+        // Prefer a movie/episode result over an earlier live-channel result.
+        let played = calls.first { t in t.name == "play_movie" && isPlayable(t.name, t.result?.streamUrl) } ??
+            calls.first { t in isPlayable(t.name, t.result?.streamUrl) && t.result?.ok == true }
         let title = played?.result?.title ?? played?.result?.name
         // If Jarvis launched this on the Fire TV, don't ALSO start it on the
         // iPhone — double audio and a bogus "Playing on this iPhone" step.
