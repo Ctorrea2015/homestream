@@ -160,13 +160,17 @@ async function resolve(request, body) {
   // anything over 10 GB entirely (unless it's the ONLY option — then try it).
   const small = (s) => {
     const t = String(s.title || "");
-    const gb = /(\d+(?:\.\d+)?)\s*[Gg][bB]/.exec(t);
-    return !gb || Number(gb[1]) <= 10;
+    // Parse GB in any format: "30 GB", "30GB", "💾 30 GB", "30.5 GB".
+    const gbs = [...t.matchAll(/(\d+(?:\.\d+)?)\s*[Gg][bB]/g)].map((m) => Number(m[1]));
+    if (gbs.some((g) => g > 5)) return false;          // >5 GB = too big for the Pi
+    // Complete season packs hide size but still pin CPUs for minutes hashing.
+    if (/\b(complete\s*series|season\s*\d+\s*pack|full\s*season|complete\s*pack|\d{2,}\s*episodes?)\b/i.test(t)) return false;
+    return true;
   };
   const smallCandidates = candidates.filter(small);
   if (smallCandidates.length) {
     if (smallCandidates.length !== candidates.length)
-      console.log(`[resolve] size cap: ${candidates.length} -> ${smallCandidates.length} sources (skipped >10 GB packs)`);
+      console.log(`[resolve] size cap: ${candidates.length} -> ${smallCandidates.length} sources (skipped >5 GB + season packs)`);
     candidates = smallCandidates;
   }
 
