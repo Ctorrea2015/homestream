@@ -312,6 +312,28 @@ export async function POST(request) {
       ok: true, reply: await localizeReply("Noted. I'll keep track.", cfg, spokenSpanish), steps, toolCalls, provider: "sync",
     });
   }
+  // App-open commands must NEVER reach the movie resolver. The tiny model
+  // treats "open Netflix" as a movie title and wastes ~2min on a failed
+  // torrent search. Intercept deterministically before the model runs.
+  if (APP_CUE.test(String(command))) {
+    const m = APP_CUE.exec(String(command));
+    const raw = (m?.[2] || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const app = raw === "disneyplus" ? "disney" : raw === "primevideo" ? "prime" : raw;
+    if (app) {
+      const dev = /living\s*room/i.test(command) ? "living room" : "";
+      try {
+        const result = await runTool("firetv_app", { app, ...(dev ? { device: dev } : {}) }, cfg);
+        toolCalls.push({ name: "firetv_app", args: { app }, result });
+        steps.push({ name: "firetv_app", ok: !!result.ok, detail: result.error || result.output || "" });
+        const reply = await localizeReply(
+          result.ok ? `Alright, ${app} is open on the Fire TV.` : `I couldn't open ${app} on the Fire TV.`,
+          cfg, spokenSpanish);
+        return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "app-launch" });
+      } catch (e) {
+        toolCalls.push({ name: "firetv_app", args: { app }, result: { ok: false } });
+      }
+    }
+  }
   // Build stream URLs for the device that asked (Tailscale IP for iPhone,
   // LAN IP for TV) — never 127.0.0.1, which the client can't reach.
   const reqHost = request.headers.get("host") || "";
