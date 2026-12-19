@@ -62,11 +62,11 @@ struct DownloadsView: View {
             .navigationTitle("Downloads")
             .task { await load() }
             .refreshable { await load() }
-            .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
+            .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
                 tick += 1
             }
             .onChange(of: tick) { _ in
-                Task { await load() }
+                Task { await refresh() }
             }
             .alert("Delete torrent?", isPresented: Binding(
                 get: { pendingDelete != nil },
@@ -90,10 +90,17 @@ struct DownloadsView: View {
         }
     }
 
+    /// Full load — shows the spinner. Used on first appear and pull-to-refresh.
     func load() async {
         loading = true; unreachable = false
-        let got = await API(base: settings.base).torrentList()
+        await refresh()
         loading = false
+    }
+
+    /// Background refresh — updates numbers in place without flickering the
+    /// whole list back to a spinner. Used by the 10s timer.
+    func refresh() async {
+        let got = await API(base: settings.base).torrentList()
         // Swift forbids `await` inside the autoclosure of `&&`, so compute the
         // health check into a local first.
         let healthy = await API(base: settings.base).healthOK()
