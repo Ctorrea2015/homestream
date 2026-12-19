@@ -62,11 +62,22 @@ struct API {
         return (try? JSONDecoder().decode(R.self, from: data))?.torrents ?? []
     }
     func deleteTorrent(_ hash: String, name: String) async -> Bool {
-        let enc = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name
-        var req = URLRequest(url: base.appendingPathComponent("/api/torrent/cleanup?infoHash=\(hash)&engine=both&name=\(enc)"))
+        // Build with URLComponents so query values are encoded correctly.
+        // appendingPathComponent with "?...&name=%..." mangles the URL and
+        // produced a 404/no-response from the app, though curl worked.
+        guard var comps = URLComponents(url: base.appendingPathComponent("/api/torrent/cleanup"), resolvingAgainstBaseURL: false) else { return false }
+        comps.queryItems = [
+            URLQueryItem(name: "infoHash", value: hash),
+            URLQueryItem(name: "engine", value: "both"),
+            URLQueryItem(name: "name", value: name),
+        ]
+        guard let url = comps.url else { return false }
+        var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        guard let (_, res) = try? await URLSession.shared.data(for: req) else { return false }
-        return (res as? HTTPURLResponse)?.statusCode == 200
+        guard let (data, res) = try? await URLSession.shared.data(for: req) else { return false }
+        let code = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if code != 200 { print("[API] deleteTorrent HTTP \(code): \(String(data: data, encoding: .utf8) ?? "")") }
+        return code == 200
     }
 
     struct DeviceScan: Decodable { let ok: Bool?; let devices: [Device]?; struct Device: Decodable { let host: String; let name: String? } }
