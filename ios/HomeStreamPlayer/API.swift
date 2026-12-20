@@ -362,10 +362,88 @@ struct API {
         return try? JSONDecoder().decode(Epg.self, from: data)
     }
 
+    // MARK: - Live TV Radar (reads the EXISTING /api/tv/guide EPG data)
+
+    struct GuideProgram: Decodable, Hashable {
+        let s: Double?
+        let e: Double?
+        let t: String?
+        let i: String?
+        let g: String?
+        var name: String { t ?? "Untitled" }
+        var desc: String { i ?? "" }
+        var genre: String { g ?? "" }
+    }
+    struct GuideChannel: Identifiable, Decodable {
+        let name: String
+        let logo: String?
+        let group: String?
+        let url: String?
+        let now: GuideProgram?
+        let next: [GuideProgram]?
+        var id: String { url ?? name }
+    }
+    struct Guide: Decodable {
+        let fetchedAt: String?
+        let total: Int?
+        let channels: [GuideChannel]?
+    }
+    struct GuidePick: Identifiable {
+        let channel: GuideChannel
+        let program: GuideProgram
+        var id: String { (channel.url ?? channel.name) + "|" + (program.t ?? "") }
+    }
+
+    /// Fetch the existing full TV guide across all channels. No new backend.
+    func guide() async -> Guide? {
+        guard let u = URL(string: "\(base)/api/tv/guide") else { return nil }
+        guard let (data, res) = try? await URLSession.shared.data(from: u),
+              (res as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return try? JSONDecoder().decode(Guide.self, from: data)
+    }
+
     /// Full ranked source list for manual pick.
     func streams(type: String, id: String) async throws -> [Stream] {
         let d = try await get("/stremio/stream/\(type)/\(id).json")
         return (try? JSONDecoder().decode(StreamsResponse.self, from: d))?.streams ?? []
     }
     private struct StreamsResponse: Decodable { let streams: [Stream] }
+}
+
+// MARK: - Missy's Live TV Radar helpers (pure, EPG-derived — no invented data)
+
+extension API.Guide {
+    /// Channels with a programme genuinely airing right now (real s/e times).
+    var liveNow: [API.GuideChannel] {
+        let t = Date().timeIntervalSince1970 * 1000
+        return (channels ?? []).filter { ch in
+            guard let p = ch.now, let s = p.s, let e = p.e,
+                  !(p.t ?? "").isEmpty else { return false }
+            return s <= t && e > t
+        }
+    }
+
+    /// Three real programmes currently airing, spread across different
+    /// categories where possible. Sorted by soonest-to-end (most urgent).
+    func picks(limit: Int = 3) -> [API.GuidePick] {
+        let t = Date().timeIntervalSince1970 * 1000
+        let live = liveNow.sorted { ($0.now?.e ?? 0) < ($1.now?.e ?? 0) }
+        var seenTitles = Set<String>()
+        var usedGroups = Set<String>()
+        var result: [API.GuidePick] = []
+        // Pass 0: one pick per distinct category. Pass 1: fill remaining.
+        for pass in 0...1 {
+            for ch in live {
+                guard let p = ch.now, let title = p.t else { continue }
+                let group = (ch.group ?? "").lowercased()
+                if pass == 0 && usedGroups.contains(group) { continue }
+                if seenTitles.contains(title.lowercased()) { continue }
+                seenTitles.insert(title.lowercased())
+                usedGroups.insert(group)
+                result.append(API.GuidePick(channel: ch, program: p))
+                if result.count >= limit { return result }
+            }
+        }
+        return result
+    }
 }

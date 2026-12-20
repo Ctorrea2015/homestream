@@ -237,6 +237,19 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
 
 // The local 1.5B model can't reliably tell a state REPORT from a power
 // REQUEST. Handle "the projector is on/off" deterministically, before the
+// "find me something good" must deterministically use the EPG picks tool —
+// the tiny local model often answers from memory instead of calling it.
+async function handleFindSomethingGood(command, toolCalls, steps, cfg) {
+  if (!/\b(find me something good|something good to watch|what('s| is) (on|good)|what should i watch|missy'?s picks|radar picks|recommend.*(tv|show|watch))\b/i.test(String(command || ""))) return false;
+  const result = await runTool("radar_picks", {}, cfg);
+  toolCalls.push({ name: "radar_picks", args: {}, result });
+  steps.push({ name: "radar_picks", ok: !!result.ok, detail: result.error || result.reply || "" });
+  const reply = result.ok
+    ? `Alright, three good things on right now: ${result.reply}. Check the Radar to tap play.`
+    : (result.error || "I can't see anything good right now.");
+  return { reply };
+}
+
 // model runs, so Missy's toggle tracking stays in sync.
 async function handleProjectorReport(command, toolCalls, steps, cfg) {
   const m = /\b(?:projector|it)(?:\s+(?:is|already|currently)|'s)\s+(on|off)\b|\b(?:sync|set|mark)\s+(?:the\s+)?projector(?:\s+state)?\s+(?:to\s+)?(on|off)\b/i.exec(String(command || ""));
@@ -310,6 +323,12 @@ export async function POST(request) {
   if (await handleProjectorReport(command, toolCalls, steps, cfg)) {
     return NextResponse.json({
       ok: true, reply: await localizeReply("Noted. I'll keep track.", cfg, spokenSpanish), steps, toolCalls, provider: "sync",
+    });
+  }
+  const picks = await handleFindSomethingGood(command, toolCalls, steps, cfg);
+  if (picks) {
+    return NextResponse.json({
+      ok: true, reply: await localizeReply(picks.reply, cfg, spokenSpanish), steps, toolCalls, provider: "radar",
     });
   }
   // App-open commands must NEVER reach the movie resolver. The tiny model
