@@ -15,42 +15,49 @@ struct IPTVView: View {
     @State private var showList = false
     @State private var preview: API.GuideChannel? = nil
 
+    private var content: some View {
+        if loading {
+            AnyView(ProgressView("Loading channels…"))
+        } else if !loadError.isEmpty {
+            AnyView(errorView)
+        } else if channels.isEmpty {
+            AnyView(emptyView)
+        } else if showList || !filter.isEmpty || guide == nil {
+            AnyView(listView)
+        } else {
+            AnyView(GuideGridView(guide: guide!) { ch in preview = ch })
+        }
+    }
+
+    private var errorView: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "wifi.exclamationmark").font(.system(size: 40)).foregroundStyle(.orange)
+            Text("Couldn't load channels").font(.headline)
+            Text(loadError).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text("Server: \(settings.serverURL)").font(.caption2).foregroundStyle(.secondary)
+            Button("Retry") { Task { await load() } }.buttonStyle(.borderedProminent)
+        }.padding()
+    }
+
+    private var emptyView: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "tv").font(.system(size: 44)).foregroundStyle(.secondary)
+            Text("No channels yet").font(.headline)
+            Text("Tap Sources to upload an M3U playlist or add an Xtream login.").foregroundStyle(.secondary)
+            Button("Add sources") { showSources = true }.buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var listView: some View {
+        List(filtered.indices, id: \.self) { i in
+            channelListRow(filtered[i].0)
+                .onTapGesture { playingIndex = filtered[i].1 }
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            Group {
-                if loading { ProgressView("Loading channels…") }
-                else if !loadError.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "wifi.exclamationmark").font(.system(size: 40)).foregroundStyle(.orange)
-                        Text("Couldn't load channels").font(.headline)
-                        Text(loadError).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        Text("Server: \(settings.serverURL)").font(.caption2).foregroundStyle(.secondary)
-                        Button("Retry") { Task { await load() } }.buttonStyle(.borderedProminent)
-                    }.padding()
-                }
-                else if channels.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "tv").font(.system(size: 44)).foregroundStyle(.secondary)
-                        Text("No channels yet").font(.headline)
-                        Text("Tap Sources to upload an M3U playlist or add an Xtream login.").foregroundStyle(.secondary)
-                        Button("Add sources") { showSources = true }.buttonStyle(.borderedProminent)
-                    }
-                } else if showList || !filter.isEmpty {
-                    // Classic list for search / explicit switch — one-tap play.
-                    List(filtered.indices, id: \.self) { i in
-                        channelListRow(filtered[i].0)
-                            .onTapGesture { playingIndex = filtered[i].1 }
-                    }
-                } else if let g = guide {
-                    // Neon EPG timeline grid from the existing guide data.
-                    GuideGridView(guide: g) { ch in preview = ch }
-                } else {
-                    List(filtered.indices, id: \.self) { i in
-                        channelListRow(filtered[i].0)
-                            .onTapGesture { playingIndex = filtered[i].1 }
-                    }
-                }
-            }
+            content
             .navigationTitle("Live TV")
             .searchable(text: $filter, prompt: "Filter channels")
             .toolbar {
