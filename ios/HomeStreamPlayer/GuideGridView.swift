@@ -65,14 +65,14 @@ struct GuideGridView: View {
     private var ruler: some View {
         let ticks = tickTimes()
         return HStack(spacing: 0) {
-            Text("CHANNEL").font(.system(size: 9, design: .monospace))
+            Text("CHANNEL").font(.system(size: 9, design: .monospaced))
                 .foregroundStyle(.orange)
                 .frame(width: channelWidth, alignment: .leading)
                 .padding(.leading, 8)
             ZStack(alignment: .leading) {
                 ForEach(ticks, id: \.self) { ms in
                     Text(timeLabel(ms))
-                        .font(.system(size: 10, design: .monospace))
+                        .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .offset(x: xFor(ms))
                 }
@@ -120,7 +120,7 @@ struct GuideGridView: View {
         return Button { onPlay(channel) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(timeLabel(p.s)).font(.system(size: 9, design: .monospace)).foregroundStyle(color)
+                    Text(timeLabel(p.s)).font(.system(size: 9, design: .monospaced)).foregroundStyle(color)
                     if !p.genre.isEmpty {
                         Text(p.genre).font(.system(size: 8)).foregroundStyle(.secondary).lineLimit(1)
                     }

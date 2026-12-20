@@ -38,33 +38,16 @@ struct IPTVView: View {
                 } else if showList || !filter.isEmpty {
                     // Classic list for search / explicit switch — one-tap play.
                     List(filtered.indices, id: \.self) { i in
-                        Button { playingIndex = filtered[i].1 } label: {
-                            HStack {
-                                AsyncImage(url: URL(string: filtered[i].0.logo ?? "")) { img in
-                                    img.resizable().frame(width: 40, height: 40).cornerRadius(6)
-                                } placeholder: { Image(systemName: "tv").frame(width: 40, height: 40) }
-                                VStack(alignment: .leading) {
-                                    Text(filtered[i].0.name).foregroundStyle(.primary)
-                                    if let grp = filtered[i].0.group, !grp.isEmpty {
-                                        Text(grp).font(.caption2).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
+                        channelListRow(filtered[i].0)
+                            .onTapGesture { playingIndex = filtered[i].1 }
                     }
                 } else if let g = guide {
                     // Neon EPG timeline grid from the existing guide data.
                     GuideGridView(guide: g) { ch in preview = ch }
                 } else {
                     List(filtered.indices, id: \.self) { i in
-                        Button { playingIndex = filtered[i].1 } label: {
-                            HStack {
-                                AsyncImage(url: URL(string: filtered[i].0.logo ?? "")) { img in
-                                    img.resizable().frame(width: 40, height: 40).cornerRadius(6)
-                                } placeholder: { Image(systemName: "tv").frame(width: 40, height: 40) }
-                                Text(filtered[i].0.name)
-                            }
-                        }
+                        channelListRow(filtered[i].0)
+                            .onTapGesture { playingIndex = filtered[i].1 }
                     }
                 }
             }
@@ -122,6 +105,22 @@ struct IPTVView: View {
                         FSLivePlayerView(url: u, isPaused: .constant(false), failed: $fsFailed)
                             .ignoresSafeArea()
                     }
+                }
+            }
+        }
+    }
+
+    private func channelListRow(_ ch: IPTVChannel) -> some View {
+        HStack {
+            AsyncImage(url: URL(string: ch.logo ?? "")) { img in
+                img.resizable().frame(width: 40, height: 40).cornerRadius(6)
+            } placeholder: {
+                Image(systemName: "tv").frame(width: 40, height: 40)
+            }
+            VStack(alignment: .leading) {
+                Text(ch.name).foregroundStyle(.primary)
+                if let grp = ch.group, !grp.isEmpty {
+                    Text(grp).font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }
