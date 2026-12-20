@@ -12,8 +12,6 @@ struct IPTVView: View {
     @State private var showSources = false
     @State private var fsFailed = false
     @State private var guide: API.Guide? = nil
-    @State private var showList = false
-    @State private var preview: API.GuideChannel? = nil
 
     private var content: some View {
         if loading {
@@ -22,10 +20,12 @@ struct IPTVView: View {
             AnyView(errorView)
         } else if channels.isEmpty {
             AnyView(emptyView)
-        } else if showList || !filter.isEmpty || guide == nil {
+        } else if !filter.isEmpty || guide == nil {
             AnyView(listView)
         } else {
-            AnyView(GuideGridView(guide: guide!) { ch in preview = ch })
+            AnyView(ChannelGridView(channels: channels, guide: guide) { idx in
+                playingIndex = idx
+            })
         }
     }
 
@@ -62,32 +62,12 @@ struct IPTVView: View {
             .searchable(text: $filter, prompt: "Filter channels")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 14) {
-                        Button { showList.toggle() } label: {
-                            Image(systemName: showList ? "square.grid.2x2" : "list.bullet")
-                        }
-                        Button { showSources = true } label: { Image(systemName: "gearshape") }
-                    }
+                    Button { showSources = true } label: { Image(systemName: "gearshape") }
                 }
             }
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showSources) { SourcesView().onDisappear { Task { await load() } } }
-            .sheet(item: $preview) { ch in
-                LivePreviewView(channel: ch) {
-                    preview = nil
-                    if let idx = channels.firstIndex(where: { $0.url == ch.url }) {
-                        playingIndex = idx
-                    } else if let url = ch.url, !url.isEmpty {
-                        // Guide channel not in the channel list — synthesize a
-                        // playable entry by appending it for the player path.
-                        channels.append(IPTVChannel(name: ch.name, logo: ch.logo,
-                                                    group: ch.group, url: url))
-                        playingIndex = channels.count - 1
-                    }
-                }
-                .presentationDetents([.medium, .large])
-            }
             .onChange(of: playingIndex) { _ in fsFailed = false }
             .fullScreenCover(item: Binding(
                 get: { playingIndex.map { IPTVPlay(id: $0) } },
