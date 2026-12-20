@@ -81,8 +81,8 @@ struct IPTVView: View {
                     } else if let url = ch.url, !url.isEmpty {
                         // Guide channel not in the channel list — synthesize a
                         // playable entry by appending it for the player path.
-                        channels.append(IPTVChannel(name: ch.name, group: ch.group,
-                                                    logo: ch.logo, url: url))
+                        channels.append(IPTVChannel(name: ch.name, logo: ch.logo,
+                                                    group: ch.group, url: url))
                         playingIndex = channels.count - 1
                     }
                 }
