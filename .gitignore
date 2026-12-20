@@ -12,6 +12,7 @@ logs/
 # separately from https://www.gyan.dev/ffmpeg/builds/ or via FFMPEG_PATH)
 tools/
 _apk*/
+_ipa*/
 
 # OS noise
 Thumbs.db

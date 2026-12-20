@@ -11,6 +11,9 @@ struct IPTVView: View {
     @State private var playingIndex: Int? = nil
     @State private var showSources = false
     @State private var fsFailed = false
+    @State private var guide: API.Guide? = nil
+    @State private var showList = false
+    @State private var preview: API.GuideChannel? = nil
 
     var body: some View {
         NavigationStack {
@@ -32,7 +35,8 @@ struct IPTVView: View {
                         Text("Tap Sources to upload an M3U playlist or add an Xtream login.").foregroundStyle(.secondary)
                         Button("Add sources") { showSources = true }.buttonStyle(.borderedProminent)
                     }
-                } else {
+                } else if showList || !filter.isEmpty {
+                    // Classic list for search / explicit switch — one-tap play.
                     List(filtered.indices, id: \.self) { i in
                         Button { playingIndex = filtered[i].1 } label: {
                             HStack {
@@ -48,18 +52,52 @@ struct IPTVView: View {
                             }
                         }
                     }
+                } else if let g = guide {
+                    // Neon EPG timeline grid from the existing guide data.
+                    GuideGridView(guide: g) { ch in preview = ch }
+                } else {
+                    List(filtered.indices, id: \.self) { i in
+                        Button { playingIndex = filtered[i].1 } label: {
+                            HStack {
+                                AsyncImage(url: URL(string: filtered[i].0.logo ?? "")) { img in
+                                    img.resizable().frame(width: 40, height: 40).cornerRadius(6)
+                                } placeholder: { Image(systemName: "tv").frame(width: 40, height: 40) }
+                                Text(filtered[i].0.name)
+                            }
+                        }
+                    }
                 }
             }
             .navigationTitle("Live TV")
             .searchable(text: $filter, prompt: "Filter channels")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSources = true } label: { Image(systemName: "gearshape") }
+                    HStack(spacing: 14) {
+                        Button { showList.toggle() } label: {
+                            Image(systemName: showList ? "square.grid.2x2" : "list.bullet")
+                        }
+                        Button { showSources = true } label: { Image(systemName: "gearshape") }
+                    }
                 }
             }
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showSources) { SourcesView().onDisappear { Task { await load() } } }
+            .sheet(item: $preview) { ch in
+                LivePreviewView(channel: ch) {
+                    preview = nil
+                    if let idx = channels.firstIndex(where: { $0.url == ch.url }) {
+                        playingIndex = idx
+                    } else if let url = ch.url, !url.isEmpty {
+                        // Guide channel not in the channel list — synthesize a
+                        // playable entry by appending it for the player path.
+                        channels.append(IPTVChannel(name: ch.name, group: ch.group,
+                                                    logo: ch.logo, url: url))
+                        playingIndex = channels.count - 1
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
             .onChange(of: playingIndex) { _ in fsFailed = false }
             .fullScreenCover(item: Binding(
                 get: { playingIndex.map { IPTVPlay(id: $0) } },
@@ -120,6 +158,10 @@ struct IPTVView: View {
             loadError = "\(e.localizedDescription) — check the server URL in Settings"
         }
         loading = false
+        // Guide is separate from the channel list — load it in parallel so the
+        // neon EPG grid can render. Failure just leaves the classic list.
+        async let g = API(base: settings.base).guide()
+        guide = await g
     }
 
     struct TVData: Decodable { let channels: [IPTVChannel]? }
