@@ -237,6 +237,33 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
 
 // The local 1.5B model can't reliably tell a state REPORT from a power
 // REQUEST. Handle "the projector is on/off" deterministically, before the
+// "on my phone / iPhone" commands must route to iphone-control deterministically.
+const PHONE_CUE = /\b(on|in|to)\s+(my|the)\s+(iphone|phone|apple\s*phone)\b|\bmy\s+(iphone|phone)\b/i;
+async function handlePhone(command, toolCalls, steps, cfg) {
+  if (!PHONE_CUE.test(String(command || ""))) return false;
+  if (toolCalls.some((t) => t.name === "phone")) return true;
+  const raw = String(command || "").toLowerCase();
+  let action = "status", args = {};
+  if (/\b(screenshot|capture|picture of|screen)\b/.test(raw)) action = "screenshot";
+  else if (/\b(what.*app|which app|list.*apps|apps.*installed)\b/.test(raw)) action = "list_apps";
+  else if (/\b(open|launch|start)\b/.test(raw)) {
+    action = "launch_app";
+    const m = /\b(?:open|launch|start)\s+(.+?)(?:\s+(?:on|in)\s+(?:my|the)\s+(?:iphone|phone))?\s*$/.exec(String(command));
+    args.app = m ? m[1].trim().replace(/[.?!]+$/, "") : "";
+  } else if (/\b(close|quit|exit)\b/.test(raw)) { action = "quit_app"; args.app = (/\b(?:close|quit|exit)\s+(.+)$/.exec(String(command)) || [])[1] || ""; }
+  else if (/\b(tap|click|press.*button|touch)\b/.test(raw)) { action = "tap"; args.text = (/\b(?:tap|click|touch)\s+(.+)$/.exec(String(command)) || [])[1] || ""; }
+  else if (/\b(type|write|enter)\b/.test(raw)) { action = "type"; args.text = (/\b(?:type|write|enter)\s+(.+)$/.exec(String(command)) || [])[1] || ""; }
+  else if (/\b(home button|press home|lock|volume up|volume down)\b/.test(raw)) { action = "press"; args.button = /\block\b/.test(raw) ? "lock" : /volume\s*down/.test(raw) ? "volume_down" : /volume\s*up/.test(raw) ? "volume_up" : "home"; }
+  try {
+    const result = await runTool("phone", { action, ...args }, cfg);
+    toolCalls.push({ name: "phone", args: { action, ...args }, result });
+    steps.push({ name: "phone", ok: !!result.ok, detail: result.error || result.output || "" });
+  } catch (e) {
+    toolCalls.push({ name: "phone", args: { action }, result: { ok: false } });
+  }
+  return true;
+}
+
 // "find me something good" must deterministically use the EPG picks tool —
 // the tiny local model often answers from memory instead of calling it.
 async function handleFindSomethingGood(command, toolCalls, steps, cfg) {
@@ -329,6 +356,14 @@ export async function POST(request) {
   if (picks) {
     return NextResponse.json({
       ok: true, reply: await localizeReply(picks.reply, cfg, spokenSpanish), steps, toolCalls, provider: "radar",
+    });
+  }
+  if (await handlePhone(command, toolCalls, steps, cfg)) {
+    const pr = toolCalls.find((t) => t.name === "phone")?.result || {};
+    return NextResponse.json({
+      ok: !!pr.ok,
+      reply: await localizeReply(pr.ok ? (pr.output || "Done on your phone.") : (pr.error || "I couldn't reach your phone."), cfg, spokenSpanish),
+      steps, toolCalls, provider: "phone",
     });
   }
   // App-open commands must NEVER reach the movie resolver. The tiny model
