@@ -22,6 +22,7 @@ struct JarvisView: View {
     @State private var lastAskProducedStream = false
     @State private var stats: API.SystemStats?
     @State private var statsTask: Task<Void, Never>?
+    @State private var activeTorrent: API.TorrentItem?
     @State private var status: [String: Bool] = [:]
     @State private var phase = false
 
@@ -237,6 +238,30 @@ struct JarvisView: View {
                 Text("CPU \(s.cpu)%   •   RAM \(s.ramUsedGB)/\(s.ramTotalGB)G   •   DISK \(s.diskFreeGB)G free")
                     .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.35))
             }
+            // Live torrent progress right in Missy's HUD — no tab switch.
+            if let t = activeTorrent {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.circle.fill").font(.caption2).foregroundStyle(accent)
+                        Text(t.name).font(.caption2.bold()).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                        Spacer()
+                        Text("\(t.progress)% · \(t.speed)").font(.caption2.monospacedDigit()).foregroundStyle(accent)
+                        Button {
+                            Task {
+                                _ = await API(base: settings.base).deleteTorrent(t.hash, name: t.name)
+                                activeTorrent = nil
+                            }
+                        } label: {
+                            Image(systemName: "trash").font(.caption2).foregroundStyle(.red)
+                        }.buttonStyle(.plain)
+                    }
+                    ProgressView(value: Float(t.progress), total: 100).tint(accent)
+                }
+                .padding(8)
+                .background(.white.opacity(0.05))
+                .cornerRadius(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent.opacity(0.25), lineWidth: 1))
+            }
         }
     }
 
@@ -423,6 +448,9 @@ struct JarvisView: View {
         statsTask = Task {
             while !Task.isCancelled {
                 stats = await API(base: settings.base).systemStats()
+                // Live torrent strip in the HUD — same data as the Downloads tab.
+                let list = await API(base: settings.base).torrentList()
+                activeTorrent = list.first
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
