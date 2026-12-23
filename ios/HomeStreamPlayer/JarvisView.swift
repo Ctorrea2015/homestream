@@ -40,6 +40,9 @@ struct JarvisView: View {
         "Missy, play ESPN",
         "Missy, play Fear Factor season 1 episode 3",
         "Missy, what channels do we have?",
+        "Missy, take a screenshot of my phone",
+        "Missy, what's on my phone screen",
+        "Missy, lock my phone",
     ]
 
     var body: some View {
