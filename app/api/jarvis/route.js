@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaText, ollamaTranslate } from "@/lib/jarvis";
+import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaDescribeImage, ollamaText, ollamaTranslate } from "@/lib/jarvis";
+import { phoneActionFromCommand, summarizePhoneOutput, parseApprovalCommand, parsePhoneBatch, phoneAgentStatus, pendingApprovals, denyApproval, getApproval } from "@/lib/phoneAgent.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +18,9 @@ const SYSTEM_PROMPT =
   `(a 24/7 IPTV channel is NOT the requested episode). ` +
   `Use firetv_play ONLY to cast a specific movie/channel that a play_movie or play_channel tool just resolved. ` +
   `For play, pause, stop, rewind, forward, volume, home or back on whatever is ALREADY on the TV, use firetv_control. ` +
-  `Never call firetv_play without a real streamUrl from a play tool.`;
+  `Never call firetv_play without a real streamUrl from a play tool. ` +
+  `On the phone: look first (screenshot or elements), prefer tapping by text, add then:'elements' or then:'screenshot' to confirm, and use batch for multi-step tasks. ` +
+  `Never pay, delete, send, or change account/privacy settings without the user's approval.`;
 
 /** Translate a model reply into Spanish when the user spoke Spanish, so
  *  Missy replies in the same language. English commands pass through. */
@@ -235,33 +238,51 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
   }
 }
 
-// The local 1.5B model can't reliably tell a state REPORT from a power
-// REQUEST. Handle "the projector is on/off" deterministically, before the
-// "on my phone / iPhone" commands must route to iphone-control deterministically.
+// "on my phone / iPhone" commands take a deterministic fast path for simple
+// one-step and two-step utterances (the tiny local model can't be trusted with
+// basic phone verbs), while compound tasks go to the model's full 18-tool set.
 const PHONE_CUE = /\b(on|in|to)\s+(my|the)\s+(iphone|phone|apple\s*phone)\b|\bmy\s+(iphone|phone)\b/i;
-async function handlePhone(command, toolCalls, steps, cfg) {
-  if (!PHONE_CUE.test(String(command || ""))) return false;
-  if (toolCalls.some((t) => t.name === "phone")) return true;
-  const raw = String(command || "").toLowerCase();
-  let action = "status", args = {};
-  if (/\b(screenshot|capture|picture of|screen)\b/.test(raw)) action = "screenshot";
-  else if (/\b(what.*app|which app|list.*apps|apps.*installed)\b/.test(raw)) action = "list_apps";
-  else if (/\b(open|launch|start)\b/.test(raw)) {
-    action = "launch_app";
-    const m = /\b(?:open|launch|start)\s+(.+?)(?:\s+(?:on|in)\s+(?:my|the)\s+(?:iphone|phone))?\s*$/.exec(String(command));
-    args.app = m ? m[1].trim().replace(/[.?!]+$/, "") : "";
-  } else if (/\b(close|quit|exit)\b/.test(raw)) { action = "quit_app"; args.app = (/\b(?:close|quit|exit)\s+(.+)$/.exec(String(command)) || [])[1] || ""; }
-  else if (/\b(tap|click|press.*button|touch)\b/.test(raw)) { action = "tap"; args.text = (/\b(?:tap|click|touch)\s+(.+)$/.exec(String(command)) || [])[1] || ""; }
-  else if (/\b(type|write|enter)\b/.test(raw)) { action = "type"; args.text = (/\b(?:type|write|enter)\s+(.+)$/.exec(String(command)) || [])[1] || ""; }
-  else if (/\b(home button|press home|lock|volume up|volume down)\b/.test(raw)) { action = "press"; args.button = /\block\b/.test(raw) ? "lock" : /volume\s*down/.test(raw) ? "volume_down" : /volume\s*up/.test(raw) ? "volume_up" : "home"; }
+const MAX_IMAGE_B64 = 3_000_000;
+
+function stripImages(result) {
+  if (!result || typeof result !== "object") return result;
+  const { images, ...rest } = result;
+  return rest;
+}
+
+/** Pass the phone's screenshot as a Gemini multimodal part after a functionResponse. */
+function visionParts(parts, images) {
+  const img = Array.isArray(images) && images.find((i) => i?.data && i.data.length < MAX_IMAGE_B64);
+  if (!img) return parts;
+  return [...parts, { inlineData: { mimeType: img.mimeType || "image/jpeg", data: img.data } }];
+}
+
+async function runPhoneCommand(command, toolCalls, steps, cfg) {
+  const parsed = parsePhoneBatch(command) || phoneActionFromCommand(command);
+  if (!parsed) return null;
+  const args = cfg?.phoneApproval ? { ...parsed, approve: cfg.phoneApproval } : parsed;
   try {
-    const result = await runTool("phone", { action, ...args }, cfg);
-    toolCalls.push({ name: "phone", args: { action, ...args }, result });
-    steps.push({ name: "phone", ok: !!result.ok, detail: result.error || result.output || "" });
+    const result = await runTool("phone", args, cfg, command);
+    const images = Array.isArray(result?.images) ? result.images : [];
+    toolCalls.push({ name: "phone", args: parsed, result: stripImages(result) });
+    steps.push({ name: "phone", ok: !!result?.ok, detail: result?.error || result?.output || "" });
+    return { ...result, images };
   } catch (e) {
-    toolCalls.push({ name: "phone", args: { action }, result: { ok: false } });
+    const fail = { ok: false, error: String(e?.message || e).slice(0, 160), images: [] };
+    toolCalls.push({ name: "phone", args: parsed, result: stripImages(fail) });
+    steps.push({ name: "phone", ok: false, detail: fail.error });
+    return fail;
   }
-  return true;
+}
+
+async function handlePhone(command, toolCalls, steps, cfg) {
+  if (!PHONE_CUE.test(String(command || ""))) return null;
+  if (toolCalls.some((t) => t.name === "phone")) return { duplicate: true };
+  return runPhoneCommand(command, toolCalls, steps, cfg);
+}
+
+function approvalReply(result) {
+  return `Hold on — ${result.summary || "that phone action"} needs your OK. Say "approve ${result.token}" or "deny ${result.token}".`;
 }
 
 // "find me something good" must deterministically use the EPG picks tool —
@@ -322,6 +343,7 @@ export async function POST(request) {
   const speechLanguage = String(body?.language || "both");
 
   const cfg = await jarvisConfig();
+  cfg.phoneApproval = String(body?.approve || "").toUpperCase();
   // Detect the language actually spoken before translating. Spanish has
   // distinctive accents and common words; this also works when the app is
   // set to "both" (the normal mode).
@@ -329,6 +351,45 @@ export async function POST(request) {
   // commands too. Spanish verbs and accented chars are enough to detect it.
   const spokenSpanish = /\b(enciende|apaga|reproduce|reproduzca|pausa|pausar|det[eé]n|retrocede|avanza|sube|baja|silencia|silenciar|volumen|canal|proyector|tele(visi[oó]n)?|por favor|proyecci[oó]n)\b|[áéíóúñ¿¡]/i.test(command) ||
                         /^es-|spanish/i.test(speechLanguage);
+
+  // Spoken approval for a gated phone action ("approve A1B2" / "deny A1B2").
+  const approvalCmd = parseApprovalCommand(command);
+  if (approvalCmd && pendingApprovals().length) {
+    const token = approvalCmd.token;
+    if (approvalCmd.decision === "deny") {
+      denyApproval(token);
+      return NextResponse.json({
+        ok: true, denied: true,
+        reply: await localizeReply("Fine. I'll leave your phone alone.", cfg, spokenSpanish),
+        steps: [], toolCalls: [], provider: "phone-approval",
+      });
+    }
+    const entry = getApproval(token);
+    if (!entry) {
+      return NextResponse.json({
+        ok: false,
+        reply: await localizeReply(`I don't have a pending approval for ${token}.`, cfg, spokenSpanish),
+        steps: [], toolCalls: [], provider: "phone-approval",
+      });
+    }
+    const meta = entry.meta || {};
+    const replayCommand = String(meta.command || command);
+    const args = { ...(meta.args || {}), ...(meta.action ? { action: meta.action } : {}), approve: token };
+    const result = await runTool("phone", args, cfg, replayCommand);
+    const images = Array.isArray(result?.images) ? result.images : [];
+    const toolCalls = [{ name: "phone", args, result: stripImages(result) }];
+    const steps = [{ name: "phone", ok: !!result?.ok, detail: result?.error || result?.output || "" }];
+    let reply = result?.ok ? (summarizePhoneOutput(args?.action, result.output, result.structured) || "Done on your phone.") : (result.error || "That didn't work.");
+    if (result?.ok && images.length && cfg.ollama.visionModel) {
+      const desc = await ollamaDescribeImage({ base: cfg.ollama.base, model: cfg.ollama.visionModel, image: images[0] }).catch(() => "");
+      if (desc) reply = desc.slice(0, 400);
+    }
+    return NextResponse.json({
+      ok: !!result?.ok, reply: await localizeReply(reply, cfg, spokenSpanish), steps, toolCalls,
+      provider: "phone-approval",
+    });
+  }
+
   // Spanish commands are translated to English up front so every downstream
   // routing guard, title extractor and tool arg stays in the language they
   // were built for. English commands pass through untouched (zero latency).
@@ -358,13 +419,29 @@ export async function POST(request) {
       ok: true, reply: await localizeReply(picks.reply, cfg, spokenSpanish), steps, toolCalls, provider: "radar",
     });
   }
-  if (await handlePhone(command, toolCalls, steps, cfg)) {
-    const pr = toolCalls.find((t) => t.name === "phone")?.result || {};
-    return NextResponse.json({
-      ok: !!pr.ok,
-      reply: await localizeReply(pr.ok ? (pr.output || "Done on your phone.") : (pr.error || "I couldn't reach your phone."), cfg, spokenSpanish),
+  const phone = await handlePhone(command, toolCalls, steps, cfg);
+  if (phone) {
+    if (phone.needsApproval) {
+      return NextResponse.json({
+        ok: false, needsApproval: true, token: phone.token, summary: phone.summary,
+        reply: await localizeReply(approvalReply(phone), cfg, spokenSpanish),
+        steps, toolCalls, provider: "phone-approval",
+      });
+    }
+    let reply = phone.ok ? (summarizePhoneOutput(toolCalls.at(-1)?.args?.action, phone.output, phone.structured) || "Done on your phone.") : (phone.error || "I couldn't reach your phone.");
+    if (phone.ok && phone.images?.length && cfg.ollama.visionModel) {
+      const desc = await ollamaDescribeImage({ base: cfg.ollama.base, model: cfg.ollama.visionModel, image: phone.images[0] }).catch(() => "");
+      if (desc) reply = desc.slice(0, 400);
+    }
+    const payload = {
+      ok: !!phone.ok,
+      reply: await localizeReply(reply, cfg, spokenSpanish),
       steps, toolCalls, provider: "phone",
-    });
+    };
+    if (phone.ok && phone.images?.length && phone.images[0].data.length < MAX_IMAGE_B64) {
+      payload.screenshot = `data:${phone.images[0].mimeType || "image/jpeg"};base64,${phone.images[0].data}`;
+    }
+    return NextResponse.json(payload);
   }
   // App-open commands must NEVER reach the movie resolver. The tiny model
   // treats "open Netflix" as a movie title and wastes ~2min on a failed
@@ -469,13 +546,22 @@ export async function POST(request) {
         for (const c of calls) {
           console.log(`[jarvis] tool ${c.name} ${JSON.stringify(c.args || {}).slice(0, 160)}`);
           const result = await runTool(c.name, c.args || {}, cfg, command);
-          toolCalls.push({ name: c.name, args: c.args || {}, result });
-          steps.push({ name: c.name, ok: !!result.ok, detail: result.error || result.output || "" });
+          const images = Array.isArray(result?.images) ? result.images : [];
+          const safe = stripImages(result);
+          toolCalls.push({ name: c.name, args: c.args || {}, result: safe });
+          steps.push({ name: c.name, ok: !!result?.ok, detail: result?.error || result?.output || "" });
+          if (result?.needsApproval) {
+            return NextResponse.json({
+              ok: false, needsApproval: true, token: result.token, summary: result.summary,
+              reply: await localizeReply(approvalReply(result), cfg, spokenSpanish),
+              steps, toolCalls, provider: "phone-approval",
+            });
+          }
           const p = {
-            functionResponse: { name: c.name, response: { ok: !!result.ok, ...result } },
+            functionResponse: { name: c.name, response: { ok: !!result?.ok, ...safe } },
           };
           if (c.thoughtSignature) p.thoughtSignature = c.thoughtSignature;
-          responses.push(p);
+          responses.push(...visionParts([p], images));
         }
         contents.push({ role: "user", parts: responses });
       }
@@ -526,14 +612,31 @@ export async function POST(request) {
         messages.push(out.rawMessage);
         for (const c of out.calls) {
           const result = await runTool(c.name, c.args || {}, cfg, command);
-          toolCalls.push({ name: c.name, args: c.args || {}, result });
-          steps.push({ name: c.name, ok: !!result.ok, detail: result.error || result.output || "" });
-          turnedCalls.push({ name: c.name, result });
+          const images = Array.isArray(result?.images) ? result.images : [];
+          const safe = stripImages(result);
+          toolCalls.push({ name: c.name, args: c.args || {}, result: safe });
+          steps.push({ name: c.name, ok: !!result?.ok, detail: result?.error || result?.output || "" });
+          if (result?.needsApproval) {
+            return NextResponse.json({
+              ok: false, needsApproval: true, token: result.token, summary: result.summary,
+              reply: await localizeReply(approvalReply(result), cfg, spokenSpanish),
+              steps, toolCalls, provider: "phone-approval",
+            });
+          }
+          turnedCalls.push({ name: c.name, result: safe });
           messages.push({
             role: "tool",
             name: c.name,
-            content: JSON.stringify({ ok: !!result.ok, ...result }).slice(0, 4000),
+            content: JSON.stringify({ ok: !!result?.ok, ...safe }).slice(0, 4000),
           });
+          // Text-only local models can't see raw base64 — describe the screenshot
+          // with an optional vision model and feed the description back instead.
+          if (images.length && cfg.ollama.visionModel && c.name === "phone") {
+            const desc = await ollamaDescribeImage({
+              base: cfg.ollama.base, model: cfg.ollama.visionModel, image: images[0],
+            }).catch(() => "");
+            if (desc) messages.push({ role: "user", content: `Phone screen after ${c.args?.action || c.name}: ${desc.slice(0, 600)}` });
+          }
         }
         // Small local models sometimes narrate "I can't play movies" even after
         // play_movie succeeded. When a tool actually worked, speak a short
@@ -584,5 +687,6 @@ export async function GET() {
     ollama: { enabled: cfg.ollama.enabled, model: cfg.ollama.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
+    phone: phoneAgentStatus(),
   });
 }

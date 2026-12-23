@@ -291,13 +291,16 @@ struct API {
     }
 
     /// Jarvis — natural language command to the Pi's AI agent.
-    /// Returns the reply, tool steps, and any stream URL from play_movie so the
-    /// iPhone can open the player directly ("Jarvis, play X" plays here).
-    func jarvis(_ command: String, language: String = "both") async -> (reply: String, steps: [String], streamURL: String?, streamTitle: String?, engine: String?, error: String?) {
+    /// Returns the reply, tool steps, any stream URL from play_movie so the
+    /// iPhone can open the player directly ("Jarvis, play X" plays here),
+    /// plus phone screenshots and approval tokens for gated phone actions.
+    func jarvis(_ command: String, language: String = "both", approve: String? = nil) async -> (reply: String, steps: [String], streamURL: String?, streamTitle: String?, engine: String?, screenshot: String?, needsApproval: Bool?, approvalToken: String?, error: String?) {
         var req = URLRequest(url: base.appendingPathComponent("/api/jarvis"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["command": command, "language": language])
+        var payload: [String: String] = ["command": command, "language": language]
+        if let approve { payload["approve"] = approve }
+        req.httpBody = try? JSONEncoder().encode(payload)
         // Movie commands can take 90s (torrent resolver + engine fallbacks).
         // URLSession's 60s default made those look like "couldn't reach".
         req.timeoutInterval = 180
@@ -307,19 +310,22 @@ struct API {
             let (d, res) = try await URLSession.shared.data(for: req)
             data = d; code = (res as? HTTPURLResponse)?.statusCode ?? 0
         } catch {
-            return ("", [], nil, nil, nil, "Missy request failed: \(error.localizedDescription)")
+            return ("", [], nil, nil, nil, nil, nil, nil, "Missy request failed: \(error.localizedDescription)")
         }
         struct R: Decodable {
             let reply: String?
             let steps: [S]?
             let error: String?
             let toolCalls: [T]?
+            let screenshot: String?
+            let needsApproval: Bool?
+            let token: String?
             struct S: Decodable { let name: String?; let ok: Bool?; let detail: String? }
             struct T: Decodable { let name: String?; let result: Res? }
             struct Res: Decodable { let ok: Bool?; let streamUrl: String?; let title: String?; let name: String?; let engine: String? }
         }
         let r = (try? JSONDecoder().decode(R.self, from: data))
-        if code != 200 { return ("", [], nil, nil, nil, r?.error ?? "HTTP \(code)") }
+        if code != 200 { return ("", [], nil, nil, nil, nil, r?.needsApproval, r?.token, r?.error ?? "HTTP \(code)") }
         let lines = (r?.steps ?? []).map { s in "\(s.ok == true ? "✅" : "⚠️") \(s.name ?? "")\(s.detail.map { " — \($0)" } ?? "")" }
         // Prefer a resolved movie/episode over a live channel. Missy can append
         // a corrected play_movie AFTER a mis-routed play_channel (season/episode
@@ -338,7 +344,8 @@ struct API {
         let onFireTV = (r?.toolCalls ?? []).contains { t in
             t.name == "firetv_play" && t.result?.ok == true
         }
-        return (r?.reply ?? "Done.", lines, onFireTV ? nil : played?.result?.streamUrl, title, played?.result?.engine, nil)
+        return (r?.reply ?? "Done.", lines, onFireTV ? nil : played?.result?.streamUrl, title,
+                played?.result?.engine, r?.screenshot, r?.needsApproval, r?.token, nil)
     }
 
     struct Programme: Decodable, Hashable {

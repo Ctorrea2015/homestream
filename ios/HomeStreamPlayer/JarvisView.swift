@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Missy HUD — East Texas Neon: plum backdrop, amber glow, a little sass.
 /// Player opens directly from a .sheet(item:) on this HUD (original behavior).
@@ -25,6 +26,9 @@ struct JarvisView: View {
     @State private var activeTorrent: API.TorrentItem?
     @State private var status: [String: Bool] = [:]
     @State private var phase = false
+    @State private var phoneShot: UIImage?
+    @State private var showShotFull = false
+    @State private var approvalToken: String?
 
     private let accent = Color(red: 1.0, green: 0.55, blue: 0.15)
     private let plumTop = Color(red: 0.12, green: 0.04, blue: 0.08)
@@ -47,7 +51,7 @@ struct JarvisView: View {
                     orb
                     statusLine
                     console
-                    if !reply.isEmpty || !error.isEmpty || !steps.isEmpty { responseCard }
+                    if !reply.isEmpty || !error.isEmpty || !steps.isEmpty || phoneShot != nil || approvalToken != nil { responseCard }
                     nowPlayingCard
                     quickRow
                 }
@@ -68,6 +72,20 @@ struct JarvisView: View {
             .zIndex(10)
         }
         .navigationTitle("Missy")
+        .fullScreenCover(isPresented: $showShotFull) {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let shot = phoneShot {
+                    Image(uiImage: shot).resizable().scaledToFit().padding()
+                }
+                Button { showShotFull = false } label: {
+                    Image(systemName: "xmark").font(.title3.weight(.semibold))
+                        .foregroundStyle(.white).padding(10)
+                        .background(Color.black.opacity(0.55), in: Circle())
+                }
+                .position(x: 36, y: 56)
+            }
+        }
         .fullScreenCover(item: $playing) { stream in
             // ONE stream: the URL from the single resolve. mpv's first-frame
             // signal keeps the spinner up until real video is rendered.
@@ -227,12 +245,15 @@ struct JarvisView: View {
 
     private var statusLine: some View {
         VStack(spacing: 7) {
-            HStack(spacing: 7) {
-                StatusPill(name: "ENGINE", on: true, accent: accent)
-                StatusPill(name: "IPTV", on: true, accent: accent)
-                StatusPill(name: "GEMINI", on: status["configured"] ?? false, accent: accent)
-                StatusPill(name: "LOCAL AI", on: status["ollama"] ?? false, accent: accent)
-                StatusPill(name: "FIRE TV", on: status["firetv"] ?? false, accent: accent)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    StatusPill(name: "ENGINE", on: true, accent: accent)
+                    StatusPill(name: "IPTV", on: true, accent: accent)
+                    StatusPill(name: "GEMINI", on: status["configured"] ?? false, accent: accent)
+                    StatusPill(name: "LOCAL AI", on: status["ollama"] ?? false, accent: accent)
+                    StatusPill(name: "FIRE TV", on: status["firetv"] ?? false, accent: accent)
+                    StatusPill(name: "PHONE", on: status["phone"] ?? false, accent: accent)
+                }
             }
             if let s = stats {
                 Text("CPU \(s.cpu)%   •   RAM \(s.ramUsedGB)/\(s.ramTotalGB)G   •   DISK \(s.diskFreeGB)G free")
@@ -337,6 +358,44 @@ struct JarvisView: View {
             if !reply.isEmpty {
                 Text("“\(reply)”").font(.callout).foregroundStyle(.white)
             }
+            if let token = approvalToken {
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await ask(text: "approve \(token)") }
+                    } label: {
+                        Label("Approve \(token)", systemImage: "checkmark.shield.fill")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .foregroundStyle(Color(red: 0.12, green: 0.04, blue: 0.06))
+                            .background(accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    Button {
+                        Task { await ask(text: "deny \(token)") }
+                    } label: {
+                        Label("Deny", systemImage: "xmark.shield")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .background(Color.white.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+            if let shot = phoneShot {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("PHONE SCREEN").font(.caption2.bold()).foregroundStyle(accent)
+                    Button { showShotFull = true } label: {
+                        Image(uiImage: shot)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 320)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent.opacity(0.35), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
             ForEach(steps, id: \.self) { line in
                 Text(line).font(.caption2.monospaced()).foregroundStyle(.white.opacity(0.45))
             }
@@ -430,7 +489,9 @@ struct JarvisView: View {
             let broadlink: Bool?
             let firetv: Bool?
             let ollama: O?
+            let phone: P?
             struct O: Decodable { let enabled: Bool? }
+            struct P: Decodable { let actions: [String]? }
         }
         guard let (data, res) = try? await URLSession.shared.data(from: settings.base.appendingPathComponent("/api/jarvis")),
               (res as? HTTPURLResponse)?.statusCode == 200,
@@ -440,6 +501,7 @@ struct JarvisView: View {
             "ollama": s.ollama?.enabled ?? false,
             "broadlink": s.broadlink ?? false,
             "firetv": s.firetv ?? false,
+            "phone": s.phone?.actions?.isEmpty == false,
         ]
     }
 
@@ -470,10 +532,18 @@ struct JarvisView: View {
            lastAskProducedStream { return }
         lastAskText = text; lastAskAt = now
         busy = true; error = ""; reply = ""; steps = []
+        phoneShot = nil; approvalToken = nil
         lastAskProducedStream = false
         if autoSpeak { speech.playAck() }
         let result = await API(base: settings.base).jarvis(text, language: settings.speechLanguage)
         reply = result.reply; steps = result.steps; error = result.error ?? ""
+        approvalToken = result.needsApproval == true ? result.approvalToken : nil
+        // /api/jarvis returns a data:image/jpeg;base64,... screenshot when the
+        // phone agent captured one — show it right in Missy's response card.
+        if let s = result.screenshot, let comma = s.firstIndex(of: ","),
+           let data = Data(base64Encoded: String(s[s.index(after: comma)...])) {
+            phoneShot = UIImage(data: data)
+        }
         busy = false
         if result.streamURL != nil { lastAskProducedStream = true }
         if let url = result.streamURL, let u = URL(string: url) {
