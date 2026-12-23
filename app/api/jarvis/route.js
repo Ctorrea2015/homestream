@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaDescribeImage, ollamaText, ollamaTranslate } from "@/lib/jarvis";
 import { phoneActionFromCommand, summarizePhoneOutput, parseApprovalCommand, parsePhoneBatch, phoneAgentStatus, pendingApprovals, denyApproval, getApproval } from "@/lib/phoneAgent.js";
+import { startReelWatcher, stopReelWatcher, watcherStatus } from "@/lib/reelWatcher.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -407,6 +408,28 @@ export async function POST(request) {
   }
   const toolCalls = [];
   const steps = [];
+
+  // Auto-advance Reels: start/stop the background screen-watcher deterministically.
+  const REEL_STOP = /\bstop\s+(?:swiping|scrolling|advancing|auto[- ]?(?:swiping|advancing)|the\s+reel\s+watcher)\b|\bno\s+more\s+reels?\b/i;
+  const REEL_START = /\b(?:keep|continuously|automatically|auto[- ]?(?:swipe|advance))\b.*\breels?\b|\breels?\b.*\b(?:keep\s+going|automatically|auto[- ]?(?:swipe|advance))\b/i;
+  if (REEL_STOP.test(command)) {
+    stopReelWatcher();
+    return NextResponse.json({
+      ok: true, reply: await localizeReply("Fine, I'll stop swiping. Pause the task if you want me to freeze completely.", cfg, spokenSpanish),
+      steps, toolCalls, provider: "reel-watcher",
+    });
+  }
+  if (REEL_START.test(command)) {
+    const started = startReelWatcher();
+    const reply = started.ok
+      ? "Alright, I'll swipe to the next Reel when this one stops. Say \"stop swiping reels\" or pause the task to make me quit."
+      : "I'm already watching your Reels.";
+    return NextResponse.json({
+      ok: !!started.ok, reply: await localizeReply(reply, cfg, spokenSpanish),
+      steps, toolCalls, provider: "reel-watcher", watcher: watcherStatus(),
+    });
+  }
+
   // Deterministic state-report sync — must run before the model, which can't
   // reliably distinguish "the projector is off" from a power request.
   if (await handleProjectorReport(command, toolCalls, steps, cfg)) {
@@ -693,6 +716,6 @@ export async function GET(request) {
     ollama: { enabled: cfg.ollama.enabled, model: cfg.ollama.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
-    phone: { ...phoneAgentStatus(), viewerUrl },
+    phone: { ...phoneAgentStatus(), viewerUrl, watcher: watcherStatus() },
   });
 }

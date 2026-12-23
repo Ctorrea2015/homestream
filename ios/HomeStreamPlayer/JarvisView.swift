@@ -43,6 +43,8 @@ struct JarvisView: View {
         "Missy, take a screenshot of my phone",
         "Missy, what's on my phone screen",
         "Missy, lock my phone",
+        "Missy, keep swiping reels",
+        "Missy, stop swiping reels",
     ]
 
     var body: some View {
@@ -260,6 +262,9 @@ struct JarvisView: View {
                     StatusPill(name: "PHONE", on: status["phone"] ?? false, accent: accent)
                     if status["phoneTask"] == true {
                         StatusPill(name: "TASK", on: true, accent: accent)
+                    }
+                    if status["reels"] == true {
+                        StatusPill(name: "REELS", on: true, accent: accent)
                     }
                 }
             }
@@ -511,7 +516,11 @@ struct JarvisView: View {
             let ollama: O?
             let phone: P?
             struct O: Decodable { let enabled: Bool? }
-            struct P: Decodable { let actions: [String]?; let taskMode: Bool?; let viewerUrl: String? }
+            struct P: Decodable {
+                let actions: [String]?; let taskMode: Bool?; let viewerUrl: String?
+                let watcher: W?
+                struct W: Decodable { let active: Bool? }
+            }
         }
         guard let (data, res) = try? await URLSession.shared.data(from: settings.base.appendingPathComponent("/api/jarvis")),
               (res as? HTTPURLResponse)?.statusCode == 200,
@@ -523,6 +532,7 @@ struct JarvisView: View {
             "firetv": s.firetv ?? false,
             "phone": s.phone?.actions?.isEmpty == false,
             "phoneTask": s.phone?.taskMode == true,
+            "reels": s.phone?.watcher?.active == true,
         ]
         viewerUrl = s.phone?.viewerUrl ?? ""
     }

@@ -26,6 +26,7 @@ import {
   pendingApprovals,
   PHONE_ACTIONS,
 } from "../lib/phoneAgent.js";
+import { watcherStatus, stopReelWatcher } from "../lib/reelWatcher.js";
 
 test("all advertised actions map to valid upstream MCP calls", () => {
   for (const action of PHONE_ACTIONS) {
@@ -149,6 +150,13 @@ test("task mode is reported in phone status and extends MCP timeout", () => {
     if (before.id === undefined) delete process.env.IPHONE_CONTROL_TASK_ID;
     else process.env.IPHONE_CONTROL_TASK_ID = before.id;
   }
+});
+
+test("reel watcher reports idle state and stops cleanly", () => {
+  stopReelWatcher();
+  const s = watcherStatus();
+  assert.equal(s.active, false);
+  assert.equal(typeof s.swipes, "number");
 });
 
 test("voice summaries keep long element/app lists short", () => {
