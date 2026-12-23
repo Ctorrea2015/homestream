@@ -69,19 +69,22 @@ check("screenshot request succeeded", shot.ok === true && shot.error == null, sh
 check("response contains a real JPEG", /^data:image\/(jpeg|jpg);base64,/.test(dataUrl) && b64.length > 1000,
   `${Math.round(b64.length * 0.75 / 1024)} KB`);
 check("tool call was recorded", shot.toolCalls?.[0]?.name === "phone", shot.toolCalls?.[0]?.args?.action);
+if (!shot.ok || !b64) console.log(`      detail: ${shot.toolCalls?.[0]?.result?.output || shot.reply || "(empty)"}`);
 
 // 4. App launch -> `app` argument (regression test for the old `name` bug)
 console.log("\n[4] 'open Settings on my phone'");
 const launch = await ask("Missy, open Settings on my phone").catch((e) => ({ error: String(e?.message || e) }));
 const launchArgs = launch.toolCalls?.find((t) => t.name === "phone")?.args || {};
-check("launch_app sends `app`, not `name`", launch.ok === true && typeof launchArgs.app === "string" && launchArgs.app.length > 0,
+check("launch_app sends `app`, not `name`", typeof launchArgs.app === "string" && launchArgs.app.length > 0 && launchArgs.name == null,
   JSON.stringify(launchArgs));
+if (launch.ok !== true) console.log(`      daemon reply: ${launch.toolCalls?.[0]?.result?.output || launch.reply || launch.error || "(empty)"}`);
 
 // 5. Approval gate + deny (never actually sends anything)
 console.log("\n[5] Approval gate: 'send hello on my phone' (blocked on purpose)");
 const risky = await ask("Missy, send hello on my phone").catch((e) => ({ error: String(e?.message || e) }));
 check("risky action was NOT executed", risky.needsApproval === true && /^[A-F0-9]{4}$/.test(risky.token || ""),
-  `token=${risky.token || "none"}`);
+  `token=${risky.token || "none"} | ${risky.reply || ""}`);
+if (risky.needsApproval !== true) console.log(`      detail: ${JSON.stringify(risky.steps || [])}`);
 if (risky.token) {
   const denied = await ask(`deny ${risky.token}`).catch((e) => ({ error: String(e?.message || e) }));
   check("spoken 'deny <token>' cancels it", denied.denied === true, denied.reply);

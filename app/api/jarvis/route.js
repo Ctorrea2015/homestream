@@ -242,7 +242,7 @@ async function ensureFireTV(command, toolCalls, steps, cfg) {
 // one-step and two-step utterances (the tiny local model can't be trusted with
 // basic phone verbs), while compound tasks go to the model's full 18-tool set.
 const PHONE_CUE = /\b(on|in|to)\s+(my|the)\s+(iphone|phone|apple\s*phone)\b|\bmy\s+(iphone|phone)\b/i;
-const MAX_IMAGE_B64 = 3_000_000;
+const MAX_IMAGE_B64 = 6_000_000; // matches lib/iphoneMcp.js screenshot cap
 
 function stripImages(result) {
   if (!result || typeof result !== "object") return result;

@@ -97,6 +97,8 @@ test("spoken one-step and compound phone commands", () => {
   assert.deepEqual(phoneActionFromCommand("open Settings on my phone"), { action: "launch_app", app: "Settings" });
   assert.deepEqual(phoneActionFromCommand("tap (120, 300) on my phone"), { action: "tap", x: 120, y: 300 });
   assert.deepEqual(phoneActionFromCommand("swipe up on my phone"), { action: "swipe", direction: "up" });
+  assert.deepEqual(phoneActionFromCommand("Missy, send hello on my phone"), { action: "type", text: "hello", submit: true });
+  assert.equal(classifyPhoneRisk("type", { text: "hello", submit: true }, "Missy, send hello on my phone").risky, true);
   assert.equal(phoneActionFromCommand("open Settings on my phone and then do something weird"), null);
 
   const batch = parsePhoneBatch("Missy, open Settings on my phone and tap Battery then tap General");
