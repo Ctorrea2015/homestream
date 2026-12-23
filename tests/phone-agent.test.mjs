@@ -1,5 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+// Keep approval persistence out of the real .data directory during tests.
+const TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "hs-phone-test-"));
+process.env.IPHONE_CONTROL_APPROVALS_FILE = path.join(TEST_DIR, "approvals.json");
+
 import {
   buildPhoneCall,
   buildDirectionalSwipe,
@@ -77,6 +85,16 @@ test("approval tokens are bound to the exact action and can be denied", () => {
   assert.ok(parseApprovalCommand(`approve ${second}`));
   assert.deepEqual(parseApprovalCommand(`deny ${second}`), { decision: "deny", token: second });
   assert.equal(denyApproval(second), true);
+});
+
+test("approvals survive a server restart / cache reset", () => {
+  const call = buildPhoneCall("type", { text: "persist me", submit: true });
+  const { token } = createApproval(call, "persist test");
+  delete globalThis.__hsPhoneApprovals; // simulate a fresh process
+  assert.equal(getApproval(token)?.summary, "persist test");
+  assert.equal(consumeApproval(token, call), true);
+  delete globalThis.__hsPhoneApprovals;
+  assert.equal(getApproval(token), null);
 });
 
 test("executePhoneAction short-circuits risky actions before touching MCP", async () => {
