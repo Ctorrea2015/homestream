@@ -6,6 +6,7 @@ import UIKit
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @StateObject private var speech = SpeechCoordinator()
     @State private var command = ""
     @State private var reply = ""
@@ -29,6 +30,7 @@ struct JarvisView: View {
     @State private var phoneShot: UIImage?
     @State private var showShotFull = false
     @State private var approvalToken: String?
+    @State private var viewerUrl = ""
 
     private let accent = Color(red: 1.0, green: 0.55, blue: 0.15)
     private let plumTop = Color(red: 0.12, green: 0.04, blue: 0.08)
@@ -257,6 +259,18 @@ struct JarvisView: View {
                         StatusPill(name: "TASK", on: true, accent: accent)
                     }
                 }
+            }
+            if status["phone"] == true, !viewerUrl.isEmpty, let u = URL(string: viewerUrl) {
+                Button { openURL(u) } label: {
+                    Label("VIEW PHONE", systemImage: "iphone")
+                        .font(.caption2.bold())
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(accent.opacity(0.08))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(accent.opacity(0.4), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
             if let s = stats {
                 Text("CPU \(s.cpu)%   •   RAM \(s.ramUsedGB)/\(s.ramTotalGB)G   •   DISK \(s.diskFreeGB)G free")
@@ -494,7 +508,7 @@ struct JarvisView: View {
             let ollama: O?
             let phone: P?
             struct O: Decodable { let enabled: Bool? }
-            struct P: Decodable { let actions: [String]?; let taskMode: Bool? }
+            struct P: Decodable { let actions: [String]?; let taskMode: Bool?; let viewerUrl: String? }
         }
         guard let (data, res) = try? await URLSession.shared.data(from: settings.base.appendingPathComponent("/api/jarvis")),
               (res as? HTTPURLResponse)?.statusCode == 200,
@@ -507,6 +521,7 @@ struct JarvisView: View {
             "phone": s.phone?.actions?.isEmpty == false,
             "phoneTask": s.phone?.taskMode == true,
         ]
+        viewerUrl = s.phone?.viewerUrl ?? ""
     }
 
     func refreshStats() {

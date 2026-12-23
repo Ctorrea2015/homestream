@@ -678,8 +678,13 @@ export async function POST(request) {
   return NextResponse.json({ error: "No AI backend available (no Gemini key, Ollama disabled)" }, { status: 503 });
 }
 
-export async function GET() {
+export async function GET(request) {
   const cfg = await jarvisConfig();
+  // The viewer lives on the Pi's port 8200, not on the iPhone's localhost.
+  // Override with IPHONE_CONTROL_VIEWER_URL when --lan / HTTPS is enabled.
+  const host = String(request?.headers?.get("host") || "").split(":")[0];
+  const viewerUrl = process.env.IPHONE_CONTROL_VIEWER_URL ||
+    (host ? `http://${host}:8200` : "http://127.0.0.1:8200");
   return NextResponse.json({
     name: ASSISTANT_NAME,
     configured: !!cfg.apiKey,
@@ -688,6 +693,6 @@ export async function GET() {
     ollama: { enabled: cfg.ollama.enabled, model: cfg.ollama.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
-    phone: phoneAgentStatus(),
+    phone: { ...phoneAgentStatus(), viewerUrl },
   });
 }
