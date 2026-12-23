@@ -35,6 +35,19 @@ reason for a native app over the browser player.
 5. Set the server URL in Settings after first launch (Tailscale `http://100.93.204.117:3000` or LAN `http://192.168.68.56:3000`).
 6. Build & run on your iPhone (or sideload with Sideloadly/AltStore).
 
+### Sideload from GitHub Actions (no Mac needed)
+
+The `iOS Unsigned IPA (for sideloading)` workflow builds an unsigned device `.ipa`
+on every `ios/**` push (and can be run manually via **Run workflow**):
+
+1. Download the `HomeStreamPlayer-unsigned-ipa` artifact from the Actions run.
+2. In **Sideloadly** (Windows or macOS), pick the `.ipa`, enter your Apple ID and
+   an app-specific password, pick your iPhone, and sideload.
+3. A free Apple ID signature lasts **7 days** — re-sideload to renew, or use
+   AltStore/AltServer on a machine on the same Wi-Fi for automatic refresh.
+
+`iOS Build Check` is a separate simulator-only compile check with no signing.
+
 ## Notes
 
 - `NSAllowsArbitraryLoads` is on so plain HTTP (LAN/Tailscale) works.

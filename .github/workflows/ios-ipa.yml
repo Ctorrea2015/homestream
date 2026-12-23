@@ -1,0 +1,69 @@
+name: iOS Unsigned IPA (for sideloading)
+
+# Builds an unsigned device .ipa you can sign with Sideloadly / AltStore using
+# a free Apple ID (no paid Developer account needed). Re-sign every 7 days.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ipa.yml'
+
+jobs:
+  unsigned-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen and CocoaPods
+        run: brew install xcodegen cocoapods
+
+      - name: Generate Xcode project and install pods
+        working-directory: ios
+        run: |
+          xcodegen generate
+          pod install
+
+      - name: Build unsigned device .app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace HomeStreamPlayer.xcworkspace \
+            -scheme HomeStreamPlayer \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            BUILD_DIR="$PWD/build" \
+            build 2>&1 | tee /tmp/xcodebuild-iphoneos.log
+
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          APP="build/Release-iphoneos/HomeStreamPlayer.app"
+          if [ ! -d "$APP" ]; then
+            echo "Missing $APP — tail of build log:"
+            tail -80 /tmp/xcodebuild-iphoneos.log || true
+            exit 1
+          fi
+          rm -rf Payload HomeStreamPlayer-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qr HomeStreamPlayer-unsigned.ipa Payload
+          ls -lh HomeStreamPlayer-unsigned.ipa
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-iphoneos-log
+          path: /tmp/xcodebuild-iphoneos.log
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeStreamPlayer-unsigned-ipa
+          path: ios/HomeStreamPlayer-unsigned.ipa
