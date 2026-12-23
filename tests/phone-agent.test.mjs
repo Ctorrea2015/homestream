@@ -14,6 +14,7 @@ import {
   phoneActionFromCommand,
   executePhoneAction,
   summarizePhoneOutput,
+  phoneAgentStatus,
   pendingApprovals,
   PHONE_ACTIONS,
 } from "../lib/phoneAgent.js";
@@ -114,6 +115,22 @@ test("spoken one-step and compound phone commands", () => {
     },
   });
   assert.equal(parsePhoneBatch("open Settings on my phone"), null);
+});
+
+test("task mode is reported in phone status and extends MCP timeout", () => {
+  const before = { token: process.env.IPHONE_CONTROL_TASK_TOKEN, id: process.env.IPHONE_CONTROL_TASK_ID };
+  try {
+    process.env.IPHONE_CONTROL_TASK_TOKEN = "TESTTOKEN";
+    process.env.IPHONE_CONTROL_TASK_ID = "task-42";
+    const s = phoneAgentStatus();
+    assert.equal(s.taskMode, true);
+    assert.equal(s.taskId, "task-42");
+  } finally {
+    if (before.token === undefined) delete process.env.IPHONE_CONTROL_TASK_TOKEN;
+    else process.env.IPHONE_CONTROL_TASK_TOKEN = before.token;
+    if (before.id === undefined) delete process.env.IPHONE_CONTROL_TASK_ID;
+    else process.env.IPHONE_CONTROL_TASK_ID = before.id;
+  }
 });
 
 test("voice summaries keep long element/app lists short", () => {

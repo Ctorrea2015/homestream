@@ -253,6 +253,9 @@ struct JarvisView: View {
                     StatusPill(name: "LOCAL AI", on: status["ollama"] ?? false, accent: accent)
                     StatusPill(name: "FIRE TV", on: status["firetv"] ?? false, accent: accent)
                     StatusPill(name: "PHONE", on: status["phone"] ?? false, accent: accent)
+                    if status["phoneTask"] == true {
+                        StatusPill(name: "TASK", on: true, accent: accent)
+                    }
                 }
             }
             if let s = stats {
@@ -491,7 +494,7 @@ struct JarvisView: View {
             let ollama: O?
             let phone: P?
             struct O: Decodable { let enabled: Bool? }
-            struct P: Decodable { let actions: [String]? }
+            struct P: Decodable { let actions: [String]?; let taskMode: Bool? }
         }
         guard let (data, res) = try? await URLSession.shared.data(from: settings.base.appendingPathComponent("/api/jarvis")),
               (res as? HTTPURLResponse)?.statusCode == 200,
@@ -502,6 +505,7 @@ struct JarvisView: View {
             "broadlink": s.broadlink ?? false,
             "firetv": s.firetv ?? false,
             "phone": s.phone?.actions?.isEmpty == false,
+            "phoneTask": s.phone?.taskMode == true,
         ]
     }
 

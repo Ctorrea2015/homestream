@@ -20,7 +20,8 @@ const SYSTEM_PROMPT =
   `For play, pause, stop, rewind, forward, volume, home or back on whatever is ALREADY on the TV, use firetv_control. ` +
   `Never call firetv_play without a real streamUrl from a play tool. ` +
   `On the phone: look first (screenshot or elements), prefer tapping by text, add then:'elements' or then:'screenshot' to confirm, and use batch for multi-step tasks. ` +
-  `Never pay, delete, send, or change account/privacy settings without the user's approval.`;
+  `Never pay, delete, send, or change account/privacy settings without the user's approval. ` +
+  `If a phone tool result carries a live user redirection from the control page, follow it instead of the original instruction.`;
 
 /** Translate a model reply into Spanish when the user spoke Spanish, so
  *  Missy replies in the same language. English commands pass through. */
