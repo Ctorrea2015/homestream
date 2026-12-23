@@ -8,6 +8,7 @@
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "test": "node --test tests/*.test.mjs",
     "verify:phone": "node scripts/verify-phone.mjs",
+    "remote:setup": "bash scripts/remote-setup.sh",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p 3000"
   },
