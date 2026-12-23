@@ -411,7 +411,7 @@ export async function POST(request) {
 
   // Auto-advance Reels: start/stop the background screen-watcher deterministically.
   const REEL_STOP = /\bstop\s+(?:swiping|scrolling|advancing|auto[- ]?(?:swiping|advancing)|the\s+reel\s+watcher)\b|\bno\s+more\s+reels?\b/i;
-  const REEL_START = /\b(?:keep|continuously|automatically|auto[- ]?(?:swipe|advance))\b.*\breels?\b|\breels?\b.*\b(?:keep\s+going|automatically|auto[- ]?(?:swipe|advance))\b/i;
+  const REEL_START = /\b(?:keep|continuously|automatically|auto[- ]?(?:swipe|advance)|swipe\s+(?:through\s+)?)\b.*\breels?\b|\breels?\b.*\b(?:keep\s+going|automatically|auto[- ]?(?:swipe|advance)|every\s+\d+\s*s(?:ec(?:onds?)?)?)\b/i;
   if (REEL_STOP.test(command)) {
     stopReelWatcher();
     return NextResponse.json({
@@ -420,9 +420,11 @@ export async function POST(request) {
     });
   }
   if (REEL_START.test(command)) {
-    const started = startReelWatcher();
+    const sec = /every\s+(\d+)\s*s(?:ec(?:onds?)?)?\b/i.exec(command);
+    const dwell = sec ? Math.min(Math.max(Number(sec[1]), 5), 180) * 1000 : undefined;
+    const started = startReelWatcher(dwell ? { maxDwellMs: dwell } : {});
     const reply = started.ok
-      ? "Alright, I'll swipe to the next Reel when this one stops. Say \"stop swiping reels\" or pause the task to make me quit."
+      ? `Alright, I'll swipe to the next Reel when this one loops or stops${dwell ? `, or after ${dwell / 1000}s` : ""}. Say "stop swiping reels" or pause the task to make me quit.`
       : "I'm already watching your Reels.";
     return NextResponse.json({
       ok: !!started.ok, reply: await localizeReply(reply, cfg, spokenSpanish),

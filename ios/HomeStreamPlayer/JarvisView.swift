@@ -44,6 +44,7 @@ struct JarvisView: View {
         "Missy, what's on my phone screen",
         "Missy, lock my phone",
         "Missy, keep swiping reels",
+        "Missy, swipe reels every 15 seconds",
         "Missy, stop swiping reels",
     ]
 
