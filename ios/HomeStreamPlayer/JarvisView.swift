@@ -6,7 +6,6 @@ import UIKit
 struct JarvisView: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @StateObject private var speech = SpeechCoordinator()
     @State private var command = ""
     @State private var reply = ""
@@ -31,6 +30,7 @@ struct JarvisView: View {
     @State private var showShotFull = false
     @State private var approvalToken: String?
     @State private var viewerUrl = ""
+    @State private var viewerError = ""
 
     private let accent = Color(red: 1.0, green: 0.55, blue: 0.15)
     private let plumTop = Color(red: 0.12, green: 0.04, blue: 0.08)
@@ -269,8 +269,18 @@ struct JarvisView: View {
                     }
                 }
             }
-            if status["phone"] == true, !viewerUrl.isEmpty, let u = URL(string: viewerUrl) {
-                Button { openURL(u) } label: {
+            if status["phone"] == true, !viewerUrl.isEmpty {
+                Button {
+                    guard let u = URL(string: viewerUrl) else {
+                        viewerError = "Bad viewer URL: \(viewerUrl)"
+                        return
+                    }
+                    UIApplication.shared.open(u, options: [:]) { opened in
+                        DispatchQueue.main.async {
+                            if !opened { viewerError = "Could not open \(viewerUrl)" }
+                        }
+                    }
+                } label: {
                     Label("VIEW PHONE", systemImage: "iphone")
                         .font(.caption2.bold())
                         .foregroundStyle(accent)
@@ -280,6 +290,9 @@ struct JarvisView: View {
                         .overlay(Capsule().stroke(accent.opacity(0.4), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                if !viewerError.isEmpty {
+                    Text(viewerError).font(.caption2).foregroundStyle(.red)
+                }
             }
             if let s = stats {
                 Text("CPU \(s.cpu)%   •   RAM \(s.ramUsedGB)/\(s.ramTotalGB)G   •   DISK \(s.diskFreeGB)G free")
@@ -536,6 +549,7 @@ struct JarvisView: View {
             "reels": s.phone?.watcher?.active == true,
         ]
         viewerUrl = s.phone?.viewerUrl ?? ""
+        viewerError = ""
     }
 
     func refreshStats() {
