@@ -500,10 +500,15 @@ export async function POST(request) {
   const reqHost = request.headers.get("host") || "";
   if (reqHost) cfg.serverBase = `http://${reqHost}`;
 
-  // Shared state below is used by both providers.
-  // ollama.only in .data/jarvis.json skips Gemini entirely — fully local,
-  // no quota, no network latency, no model hangs.
-  if (cfg.apiKey && !cfg.ollama.only) {
+  // Provider priority: Gemini → Ollama Cloud (deepseek-v4.1-flash) → local Ollama.
+  // ollama.only in .data/jarvis.json forces fully local execution.
+  const useGemini = !!(cfg.apiKey && !cfg.ollama.only);
+  const useCloud = !useGemini && !!(cfg.cloud?.apiKey && !cfg.ollama.only);
+  const chatBackend = useCloud
+    ? { base: cfg.cloud.base, model: cfg.cloud.model, apiKey: cfg.cloud.apiKey }
+    : { base: cfg.ollama.base, model: cfg.ollama.model };
+
+  if (useGemini) {
     try {
       const { GoogleGenAI } = await import("@google/genai");
       const ai = new GoogleGenAI({ apiKey: cfg.apiKey });
@@ -609,12 +614,12 @@ export async function POST(request) {
     }
   }
 
-  // ---- Ollama local fallback (zero quota, offline) -----------------------
-  if (cfg.ollama.enabled) {
+  // ---- Ollama-compatible backend: Ollama Cloud or local Ollama ------------
+  if (useCloud || cfg.ollama.enabled) {
     try {
       const messages = [{ role: "system", content: systemPrompt(speechLanguage) }, { role: "user", content: command }];
       for (let turn = 0; turn < 6; turn++) {
-        const out = await ollamaChat({ base: cfg.ollama.base, model: cfg.ollama.model, messages });
+        const out = await ollamaChat({ ...chatBackend, messages });
         if (out.text && !out.calls.length) {
           await ensureFireTVApp(command, toolCalls, steps, cfg);
         await ensureFireTV(command, toolCalls, steps, cfg);
@@ -634,7 +639,7 @@ export async function POST(request) {
           }
           console.log(`[jarvis] command "${command.slice(0, 40)}" total ${Date.now() - tStart}ms (ollama)`);
           const ollamaReply = await localizeReply(finalText, cfg, spokenSpanish);
-          return NextResponse.json({ ok: true, reply: ollamaReply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
+          return NextResponse.json({ ok: true, reply: ollamaReply, steps, toolCalls, provider: useCloud ? "cloud" : "ollama", model: chatBackend.model });
         }
         if (!out.calls.length) break;
         const turnedCalls = [];
@@ -689,13 +694,13 @@ export async function POST(request) {
         await ensureProjector(command, toolCalls, steps, cfg);
         await ensureSamsungTV(command, toolCalls, steps, cfg);
         await correctEpisodeRequest(command, toolCalls, steps, cfg);
-          return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: "ollama", model: cfg.ollama.model });
+          return NextResponse.json({ ok: true, reply, steps, toolCalls, provider: useCloud ? "cloud" : "ollama", model: chatBackend.model });
         }
       }
       await ensureFireTV(command, toolCalls, steps, cfg);
       await ensureProjector(command, toolCalls, steps, cfg);
       await ensureSamsungTV(command, toolCalls, steps, cfg);
-      return NextResponse.json({ ok: true, reply: "Done (local model).", steps, toolCalls, provider: "ollama" });
+      return NextResponse.json({ ok: true, reply: "Done (local model).", steps, toolCalls, provider: useCloud ? "cloud" : "ollama", model: chatBackend.model });
     } catch (e) {
       console.error("[jarvis] Ollama failed:", String(e?.stack || e).slice(0, 300));
       return NextResponse.json({
@@ -757,6 +762,7 @@ export async function GET(request) {
     model: cfg.model,
     tools: JARVIS_TOOLS[0].functionDeclarations.map((f) => f.name),
     ollama: { enabled: cfg.ollama.enabled, model: cfg.ollama.model },
+    cloud: { enabled: !!cfg.cloud?.apiKey, model: cfg.cloud?.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
     phone: { ...phoneAgentStatus(), viewerUrl, viewerReady, phonePageUrl, watcher: watcherStatus() },
