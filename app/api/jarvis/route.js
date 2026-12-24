@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
+import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaDescribeImage, ollamaText, ollamaTranslate } from "@/lib/jarvis";
 import { phoneActionFromCommand, summarizePhoneOutput, parseApprovalCommand, parsePhoneBatch, phoneAgentStatus, pendingApprovals, denyApproval, getApproval } from "@/lib/phoneAgent.js";
 import { startReelWatcher, stopReelWatcher, watcherStatus } from "@/lib/reelWatcher.js";
@@ -704,10 +707,28 @@ export async function POST(request) {
   return NextResponse.json({ error: "No AI backend available (no Gemini key, Ollama disabled)" }, { status: 503 });
 }
 
-/** Quick local check: is the iphone-control viewer actually listening on 8200? */
-function viewerListening() {
+/** Read the viewer's port / LAN setting from its settings file or env. */
+function viewerSettings() {
+  let file = {};
+  try {
+    const text = fs.readFileSync(path.join(os.homedir(), ".config", "iphone-control", "env"), "utf8");
+    for (const line of text.split(/\r?\n/)) {
+      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m) file[m[1]] = m[2];
+    }
+  } catch {}
+  const port = Number(process.env.IPHONE_CONTROL_VIEWER_PORT || file.IPHONE_CONTROL_VIEWER_PORT || 8200);
+  const lan = String(process.env.IPHONE_CONTROL_VIEWER_LAN ?? file.IPHONE_CONTROL_VIEWER_LAN ?? "");
+  return {
+    port: port > 0 ? port : 8200,
+    lan: ["1", "true", "yes", "on"].includes(lan.trim().toLowerCase()),
+  };
+}
+
+/** Quick local check: is the iphone-control viewer actually listening? */
+function viewerListening(port) {
   return new Promise((resolve) => {
-    const sock = net.createConnection({ host: "127.0.0.1", port: 8200 });
+    const sock = net.createConnection({ host: "127.0.0.1", port });
     const done = (ok) => { sock.destroy(); resolve(ok); };
     sock.setTimeout(600);
     sock.on("connect", () => done(true));
@@ -718,12 +739,13 @@ function viewerListening() {
 
 export async function GET(request) {
   const cfg = await jarvisConfig();
-  // The viewer lives on the Pi's port 8200, not on the iPhone's localhost.
-  // Override with IPHONE_CONTROL_VIEWER_URL when --lan / HTTPS is enabled.
-  const host = String(request?.headers?.get("host") || "").split(":")[0];
+  // The viewer lives on the Pi's own port (often 8787, not the default 8200),
+  // NOT on the iPhone's localhost. Override with IPHONE_CONTROL_VIEWER_URL.
+  const { port, lan } = viewerSettings();
+  const host = String(request?.headers?.get("host") || "").split(":")[0] || "127.0.0.1";
   const viewerUrl = process.env.IPHONE_CONTROL_VIEWER_URL ||
-    (host ? `http://${host}:8200` : "http://127.0.0.1:8200");
-  const viewerReady = await viewerListening();
+    `${lan ? "https" : "http"}://${host}:${port}`;
+  const viewerReady = await viewerListening(port);
   return NextResponse.json({
     name: ASSISTANT_NAME,
     configured: !!cfg.apiKey,

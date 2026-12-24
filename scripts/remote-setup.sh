@@ -53,22 +53,24 @@ if [ -n "$TS_DNS" ]; then
 fi
 info "Viewer LAN mode enabled in $ENV_FILE"
 
-# 3. Restart the daemon AND install/start the viewer service so port 8200 actually listens.
+# 3. Restart the daemon AND install/start the viewer service.
 "$ICTL" service restart
 "$ICTL" service viewer install
 "$ICTL" service viewer restart
 sleep 2
 info "iphone-control service status:"
 "$ICTL" service status || true
-if ! (echo > /dev/tcp/127.0.0.1/8200) >/dev/null 2>&1; then
-  info "Viewer is still not listening on 8200 — start it manually to see the error:"
+VIEWER_PORT=$(grep -E '^IPHONE_CONTROL_VIEWER_PORT=' "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2 | tr -d '[:space:]')
+VIEWER_PORT="${VIEWER_PORT:-8200}"
+if ! (echo > /dev/tcp/127.0.0.1/"$VIEWER_PORT") >/dev/null 2>&1; then
+  info "Viewer is not listening on $VIEWER_PORT — start it manually to see the error:"
   echo "  $ICTL viewer --lan"
 fi
 
 # 4. Point HomeStream's VIEW PHONE button at the Tailscale viewer URL.
 DROPIN_DIR="/etc/systemd/system/homestream.service.d"
 sudo mkdir -p "$DROPIN_DIR"
-printf '[Service]\nEnvironment=IPHONE_CONTROL_VIEWER_URL=https://%s:8200\n' "$TS_IP" \
+printf '[Service]\nEnvironment=IPHONE_CONTROL_VIEWER_URL=https://%s:%s\n' "$TS_IP" "$VIEWER_PORT" \
   | sudo tee "$DROPIN_DIR/remote.conf" >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl restart homestream
@@ -82,7 +84,7 @@ cat <<EOF
 Remote Missy is ready.
 
   HomeStream app base URL:  http://${TS_IP}:3000
-  Phone control page:       https://${TS_IP}:8200
+  Phone control page:       https://${TS_IP}:${VIEWER_PORT}
   One-time viewer login:    iphone-control viewer token
 
 On your iPhone's HomeStream app, set the server to http://${TS_IP}:3000,
