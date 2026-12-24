@@ -1,54 +1,62 @@
 #!/usr/bin/env node
 /** One-shot playback + downloads diagnostic on the Pi.
  *  Run: node scripts/diagnose-play.mjs
- *  Calls 127.0.0.1 with Host = the Tailscale address (the Pi cannot hairpin to
- *  its own 100.x IP, but the iPhone can) so stream URLs match what the app gets. */
-const BASE = (process.env.BASE || "http://127.0.0.1:3000").replace(/\/$/, "");
-const HOST = process.env.HOST_HEADER || "100.93.204.117:3000";
-const headers = { "Content-Type": "application/json", Host: HOST };
+ *  Uses node:http so the Host header really is the Tailscale address (undici's
+ *  fetch ignores Host), matching what the iPhone receives. */
+import http from "node:http";
 
-const get = async (path, timeout = 15000) => {
-  try {
-    const r = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(timeout) });
-    return { status: r.status, ...(await r.json().catch(() => ({}))) };
-  } catch (e) { return { error: String(e?.cause?.code || e?.message || e) }; }
-};
-const post = async (command, timeout = 90000) => {
-  try {
-    const r = await fetch(`${BASE}/api/jarvis`, {
-      method: "POST", headers, body: JSON.stringify({ command }),
-      signal: AbortSignal.timeout(timeout),
+const BASE = process.env.BASE || "http://127.0.0.1:3000";
+const HOST = process.env.HOST_HEADER || "100.93.204.117:3000";
+const url = new URL(BASE);
+
+function req(path, { method = "GET", body = null, timeout = 90000 } = {}) {
+  return new Promise((resolve) => {
+    const data = body ? JSON.stringify(body) : null;
+    const r = http.request({
+      hostname: url.hostname, port: url.port || 80, path, method,
+      headers: {
+        Host: HOST,
+        ...(data ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {}),
+      },
+      timeout,
+    }, (res) => {
+      let text = "";
+      res.on("data", (c) => { text += c; });
+      res.on("end", () => {
+        try { resolve({ status: res.statusCode, ...JSON.parse(text) }); }
+        catch { resolve({ status: res.statusCode, raw: text.slice(0, 200) }); }
+      });
     });
-    return { status: r.status, ...(await r.json().catch(() => ({}))) };
-  } catch (e) { return { error: String(e?.cause?.code || e?.message || e) }; }
-};
+    r.on("timeout", () => { r.destroy(new Error("TIMEOUT")); });
+    r.on("error", (e) => resolve({ error: String(e?.code || e?.message || e) }));
+    if (data) r.write(data);
+    r.end();
+  });
+}
 
 console.log(`=== HomeStream ${BASE} (Host: ${HOST}) ===`);
-const info = await get("/api/jarvis");
+const info = await req("/api/jarvis", { timeout: 15000 });
 if (info.error) console.log(`config: FAILED ${info.error}`);
 else console.log(`config: gemini=${info.configured} local=${info.ollama?.model} phonePageUrl=${info.phone?.phonePageUrl}`);
 
 for (const command of ["Missy, play ESPN", "Missy, play The Hunchback", "Missy, play Fear Factor season 1 episode 3"]) {
-  const r = await post(command);
+  const r = await req("/api/jarvis", { method: "POST", body: { command }, timeout: 90000 });
   if (r.error) { console.log(`\n"${command}" -> REQUEST FAILED: ${r.error}`); continue; }
   const calls = (r.toolCalls || []).map((t) => `${t.name}(${JSON.stringify(t.args)}) ok=${t.result?.ok}`).join(", ") || "NONE";
-  const url = (r.toolCalls || []).map((t) => t.result?.streamUrl).find(Boolean) || "";
+  const streamUrl = (r.toolCalls || []).map((t) => t.result?.streamUrl).find(Boolean) || "";
   console.log(`\n"${command}" -> HTTP ${r.status} provider=${r.provider} model=${r.model || "-"}`);
   console.log(`  reply: ${r.reply || r.error || "(empty)"}`);
   console.log(`  tools: ${calls}`);
-  console.log(`  streamUrl: ${url || "NONE"}`);
-  if (url) {
-    // Check the local port directly (Pi can't hairpin to its own 100.x IP).
-    const localUrl = url.replace(/^https?:\/\/[^/]+/, BASE);
-    try {
-      const h = await fetch(localUrl, { method: "HEAD", signal: AbortSignal.timeout(8000) });
-      console.log(`  stream HEAD: ${h.status} ${h.headers.get("content-type") || ""}`);
-    } catch (e) { console.log(`  stream HEAD: FAILED ${String(e?.cause?.code || e?.message || e)}`); }
+  console.log(`  streamUrl: ${streamUrl || "NONE"}`);
+  if (streamUrl) {
+    const localPath = new URL(streamUrl).pathname + new URL(streamUrl).search;
+    const h = await req(localPath, { method: "HEAD", timeout: 8000 });
+    console.log(`  stream HEAD: ${h.error || `${h.status} ${h.raw || ""}`}`);
   }
 }
 
-const t = await get("/api/torrent/list");
+const t = await req("/api/torrent/list", { timeout: 15000 });
 console.log(`\ndownloads: ${t.error ? `FAILED ${t.error}` : `${t.torrents?.length ?? "ERROR"} ${(t.torrents || []).slice(0, 5).map((x) => `${x.name} ${x.progress}% ${x.engine}`).join(" | ")}`}`);
 
-const h = await get("/api/rqbit/health", 8000);
+const h = await req("/api/rqbit/health", { timeout: 8000 });
 console.log(`watchdog: ${h.error ? `FAILED ${h.error}` : JSON.stringify(h)}`);
