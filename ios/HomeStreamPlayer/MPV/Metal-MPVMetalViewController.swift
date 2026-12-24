@@ -13,6 +13,18 @@ final class MPVMetalViewController: UIViewController {
     
     var playUrl: URL?
     var hdrAvailable : Bool = false
+
+    /// Stop the C mpv core when the player is dismissed (including swipe-down),
+    /// otherwise its audio keeps playing in the background and replaying a movie
+    /// produces two copies of the same sound.
+    deinit {
+        // The existing MPV_EVENT_SHUTDOWN handler destroys the mpv core; sending
+        // quit stops playback/audio immediately without a double destroy.
+        if let mpv = mpv {
+            mpv_command_string(mpv, "quit")
+            self.mpv = nil
+        }
+    }
     var hdrEnabled = false {
         didSet {
             // FIXME: target-colorspace-hint does not support being changed at runtime.
