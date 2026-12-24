@@ -532,6 +532,7 @@ struct JarvisView: View {
             struct O: Decodable { let enabled: Bool? }
             struct P: Decodable {
                 let actions: [String]?; let taskMode: Bool?; let viewerUrl: String?
+                let viewerReady: Bool?
                 let watcher: W?
                 struct W: Decodable { let active: Bool? }
             }
@@ -549,7 +550,7 @@ struct JarvisView: View {
             "reels": s.phone?.watcher?.active == true,
         ]
         viewerUrl = s.phone?.viewerUrl ?? ""
-        viewerError = ""
+        viewerError = s.phone?.viewerReady == false ? "Phone viewer service is not running on the Pi" : ""
     }
 
     func refreshStats() {

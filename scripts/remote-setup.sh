@@ -53,14 +53,16 @@ if [ -n "$TS_DNS" ]; then
 fi
 info "Viewer LAN mode enabled in $ENV_FILE"
 
-# 3. Restart the iphone-control daemon/viewer so it picks up the new settings.
+# 3. Restart the daemon AND install/start the viewer service so port 8200 actually listens.
 "$ICTL" service restart
+"$ICTL" service viewer install
+"$ICTL" service viewer restart
 sleep 2
 info "iphone-control service status:"
 "$ICTL" service status || true
 if ! (echo > /dev/tcp/127.0.0.1/8200) >/dev/null 2>&1; then
-  info "Viewer is not listening on port 8200 yet. Start/install its service:"
-  echo "  $ICTL service viewer install     # or for a one-off run: $ICTL viewer --lan"
+  info "Viewer is still not listening on 8200 — start it manually to see the error:"
+  echo "  $ICTL viewer --lan"
 fi
 
 # 4. Point HomeStream's VIEW PHONE button at the Tailscale viewer URL.
