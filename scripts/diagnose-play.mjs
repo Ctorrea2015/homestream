@@ -40,7 +40,7 @@ if (info.error) console.log(`config: FAILED ${info.error}`);
 else console.log(`config: gemini=${info.configured} local=${info.ollama?.model} phonePageUrl=${info.phone?.phonePageUrl}`);
 
 for (const command of ["Missy, play ESPN", "Missy, play The Hunchback", "Missy, play Fear Factor season 1 episode 3"]) {
-  const r = await req("/api/jarvis", { method: "POST", body: { command }, timeout: 90000 });
+  const r = await req("/api/jarvis", { method: "POST", body: { command }, timeout: 180000 });
   if (r.error) { console.log(`\n"${command}" -> REQUEST FAILED: ${r.error}`); continue; }
   const calls = (r.toolCalls || []).map((t) => `${t.name}(${JSON.stringify(t.args)}) ok=${t.result?.ok}`).join(", ") || "NONE";
   const streamUrl = (r.toolCalls || []).map((t) => t.result?.streamUrl).find(Boolean) || "";
