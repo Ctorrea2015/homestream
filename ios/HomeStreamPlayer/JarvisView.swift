@@ -30,7 +30,12 @@ struct JarvisView: View {
     @State private var showShotFull = false
     @State private var approvalToken: String?
     @State private var viewerUrl = ""
+    @State private var phonePageUrl = ""
     @State private var viewerError = ""
+
+    private var targetPhoneURL: String {
+        !phonePageUrl.isEmpty ? phonePageUrl : viewerUrl
+    }
 
     private let accent = Color(red: 1.0, green: 0.55, blue: 0.15)
     private let plumTop = Color(red: 0.12, green: 0.04, blue: 0.08)
@@ -269,15 +274,15 @@ struct JarvisView: View {
                     }
                 }
             }
-            if status["phone"] == true, !viewerUrl.isEmpty {
+            if status["phone"] == true, !targetPhoneURL.isEmpty {
                 Button {
-                    guard let u = URL(string: viewerUrl) else {
-                        viewerError = "Bad viewer URL: \(viewerUrl)"
+                    guard let u = URL(string: targetPhoneURL) else {
+                        viewerError = "Bad phone view URL: \(targetPhoneURL)"
                         return
                     }
                     UIApplication.shared.open(u, options: [:]) { opened in
                         DispatchQueue.main.async {
-                            if !opened { viewerError = "Could not open \(viewerUrl)" }
+                            if !opened { viewerError = "Could not open \(targetPhoneURL)" }
                         }
                     }
                 } label: {
@@ -532,7 +537,7 @@ struct JarvisView: View {
             struct O: Decodable { let enabled: Bool? }
             struct P: Decodable {
                 let actions: [String]?; let taskMode: Bool?; let viewerUrl: String?
-                let viewerReady: Bool?
+                let viewerReady: Bool?; let phonePageUrl: String?
                 let watcher: W?
                 struct W: Decodable { let active: Bool? }
             }
@@ -550,7 +555,8 @@ struct JarvisView: View {
             "reels": s.phone?.watcher?.active == true,
         ]
         viewerUrl = s.phone?.viewerUrl ?? ""
-        viewerError = s.phone?.viewerReady == false ? "Phone viewer service is not running on the Pi" : ""
+        phonePageUrl = s.phone?.phonePageUrl ?? ""
+        viewerError = ""
     }
 
     func refreshStats() {

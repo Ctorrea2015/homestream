@@ -746,6 +746,11 @@ export async function GET(request) {
   const viewerUrl = process.env.IPHONE_CONTROL_VIEWER_URL ||
     `${lan ? "https" : "http"}://${host}:${port}`;
   const viewerReady = await viewerListening(port);
+  const proto = String(request?.headers?.get("x-forwarded-proto") || "http").split(",")[0].trim();
+  const reqHost = String(request?.headers?.get("host") || "");
+  // Built-in phone view on HomeStream itself: works over Tailscale on port 3000
+  // without the upstream viewer's extra port, TLS certs or second service.
+  const phonePageUrl = reqHost ? `${proto}://${reqHost}/phone` : "/phone";
   return NextResponse.json({
     name: ASSISTANT_NAME,
     configured: !!cfg.apiKey,
@@ -754,6 +759,6 @@ export async function GET(request) {
     ollama: { enabled: cfg.ollama.enabled, model: cfg.ollama.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
-    phone: { ...phoneAgentStatus(), viewerUrl, viewerReady, watcher: watcherStatus() },
+    phone: { ...phoneAgentStatus(), viewerUrl, viewerReady, phonePageUrl, watcher: watcherStatus() },
   });
 }
