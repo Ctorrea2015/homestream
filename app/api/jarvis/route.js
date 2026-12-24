@@ -678,7 +678,7 @@ export async function POST(request) {
         // confirmation built from the tool result instead of trusting the text.
         // Prefer projector_cmd when present — otherwise play_movie wins and
         // Missy says "on the TV" even though it's playing on the projector.
-        const PLAY_TOOLS = ["play_movie", "play_channel", "firetv_play", "projector_cmd", "mystery_roulette"];
+        const PLAY_TOOLS = ["play_movie", "play_channel", "play_team", "firetv_play", "projector_cmd", "mystery_roulette"];
         const hit = turnedCalls.find((c) => c.result?.ok && c.name === "projector_cmd") ||
                     turnedCalls.find((c) => c.result?.ok && PLAY_TOOLS.includes(c.name));
         if (hit) {
