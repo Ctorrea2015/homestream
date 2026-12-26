@@ -14,6 +14,17 @@
     <string>APPL</string>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.homestream.player</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>homestream</string>
+            </array>
+        </dict>
+    </array>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Allow HomeStream to find your server on the local network.</string>
     <key>NSMicrophoneUsageDescription</key>

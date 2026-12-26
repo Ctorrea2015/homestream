@@ -27,7 +27,7 @@ struct SettingsView: View {
                     NavigationLink("Connect Fire TV") { DeviceConnectView() }
                 }
                 Section("Hands-free trigger") {
-                    Text("iPhone Settings → Accessibility → Touch → AssistiveTouch → Customize Single-Tap → Shortcut → \"Talk to Missy\". Tapping the floating button opens Missy and starts listening from any app.")
+                    Text("1) Open the Shortcuts app, tap +, search \"Talk to Missy\" (under HomeStream) — or create a shortcut with the URL homestream://listen — and save it as \"Talk to Missy\". 2) iPhone Settings → Accessibility → Touch → AssistiveTouch → Customize Single-Tap → Shortcut → \"Talk to Missy\". Tapping the floating button opens Missy and starts listening from any app.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("About") {
