@@ -397,6 +397,21 @@ struct JarvisView: View {
                 Text("> \(speech.transcript)").font(.caption.monospaced())
                     .foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, alignment: .leading)
             }
+            HStack(spacing: 8) {
+                Button {
+                    Task {
+                        speech.stopListening()
+                        if await speech.authorize() { await speech.startListening() }
+                    }
+                } label: {
+                    Label("Check mic", systemImage: "mic.badge.plus")
+                        .font(.caption2)
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+                Text(speech.listening ? "mic live" : "mic idle")
+                    .font(.caption2.monospaced()).foregroundStyle(speech.listening ? .green : .white.opacity(0.4))
+            }
             if !speech.errorText.isEmpty {
                 Text(speech.errorText).font(.caption2).foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)

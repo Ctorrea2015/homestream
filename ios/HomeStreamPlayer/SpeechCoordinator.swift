@@ -92,8 +92,19 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             recognitionRequests.append(request)
-            let task = recognizer.recognitionTask(with: request) { [weak self] result, _ in
-                guard let self = self, let r = result else { return }
+            let task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                guard let self = self else { return }
+                // Surface recognizer failures instead of failing silently with
+                // no transcript and no error message.
+                if let error = error, result == nil {
+                    let ns = error as NSError
+                    let cancelled = ns.domain == "com.apple.SpeechRecognitionErrorDomain" && ns.code == 203
+                    if !cancelled && self.listening {
+                        Task { @MainActor in self.errorText = "Speech error: \(error.localizedDescription)" }
+                    }
+                    return
+                }
+                guard let r = result else { return }
                 Task { @MainActor in
                     let text = r.bestTranscription.formattedString
                     // Mean confidence across segments — higher wins between
