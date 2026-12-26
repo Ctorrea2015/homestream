@@ -35,6 +35,24 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showJarvis) {
             JarvisView()
         }
+        .onAppear {
+            // App-intent / AssistiveTouch shortcut launched a cold app: open Missy
+            // (JarvisView.onAppear consumes autoListenMissy and starts the mic).
+            if UserDefaults.standard.bool(forKey: "autoListenMissy") { showJarvis = true }
+        }
+        .onOpenURL { url in
+            // homestream://listen — Shortcuts "Open URL" action
+            if url.host?.lowercased() == "listen" { openMissyListening() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .talkToMissy)) { _ in
+            // TalkToMissyIntent while the app is already open
+            openMissyListening()
+        }
+    }
+
+    private func openMissyListening() {
+        UserDefaults.standard.set(true, forKey: "autoListenMissy")
+        showJarvis = true
     }
 }
 
