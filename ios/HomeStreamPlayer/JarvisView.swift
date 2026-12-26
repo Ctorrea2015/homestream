@@ -26,6 +26,8 @@ struct JarvisView: View {
     @State private var activeTorrent: API.TorrentItem?
     @State private var status: [String: Bool] = [:]
     @State private var phase = false
+    @ObservedObject private var profiles = ProfilesStore.shared
+    @State private var showProfiles = false
     @State private var phoneShot: UIImage?
     @State private var showShotFull = false
     @State private var approvalToken: String?
@@ -88,6 +90,7 @@ struct JarvisView: View {
             .zIndex(10)
         }
         .navigationTitle("Missy")
+        .sheet(isPresented: $showProfiles) { ProfileSwitcherView() }
         .fullScreenCover(isPresented: $showShotFull) {
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -193,7 +196,19 @@ struct JarvisView: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 6) {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
+                    Button { showProfiles = true } label: {
+                        Group {
+                            if let photo = profiles.active.photo {
+                                Image(uiImage: photo).resizable().scaledToFill()
+                            } else {
+                                Text(profiles.active.emoji).font(.system(size: 16))
+                            }
+                        }
+                        .frame(width: 28, height: 28).clipShape(Circle())
+                        .overlay(Circle().stroke(accent, lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain)
                     Circle().fill(.green).frame(width: 6, height: 6)
                     Text(stats?.ip ?? "—").font(.caption2).foregroundStyle(.white.opacity(0.7))
                 }
@@ -740,7 +755,7 @@ struct JarvisView: View {
             }
         }
         let ep = (!s.isEmpty || !e.isEmpty) ? "-s\(s)e\(e)" : ""
-        return "missy-\(stream.title)\(ep)"
+        return profiles.key("missy-\(stream.title)\(ep)")
     }
 }
 

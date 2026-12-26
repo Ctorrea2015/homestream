@@ -5,11 +5,17 @@ import Combine
 final class Settings: ObservableObject {
     static let shared = Settings()
     @Published var serverURL: String {
-        didSet { UserDefaults.standard.set(serverURL, forKey: "serverURL") }
+        didSet {
+            UserDefaults.standard.set(serverURL, forKey: "serverURL")
+            ProfilesStore.shared.updateActive { $0.serverURL = serverURL }
+        }
     }
     /// Language Missy listens for. Replies are always spoken in English.
     @Published var speechLanguage: String {
-        didSet { UserDefaults.standard.set(speechLanguage, forKey: "speechLanguage") }
+        didSet {
+            UserDefaults.standard.set(speechLanguage, forKey: "speechLanguage")
+            ProfilesStore.shared.updateActive { $0.speechLanguage = speechLanguage }
+        }
     }
     init() {
         self.serverURL = UserDefaults.standard.string(forKey: "serverURL")

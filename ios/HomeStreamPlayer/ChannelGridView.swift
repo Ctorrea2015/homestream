@@ -4,11 +4,16 @@ import SwiftUI
 final class ChannelFavorites: ObservableObject {
     static let shared = ChannelFavorites()
     @Published var ids: Set<String> {
-        didSet { UserDefaults.standard.set(Array(ids), forKey: "favoriteChannels") }
+        didSet { UserDefaults.standard.set(Array(ids), forKey: ProfilesStore.shared.key("favoriteChannels")) }
     }
     init() {
-        let arr = UserDefaults.standard.stringArray(forKey: "favoriteChannels") ?? []
-        ids = Set(arr)
+        reload()
+        NotificationCenter.default.addObserver(forName: .profilesDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.reload()
+        }
+    }
+    func reload() {
+        ids = Set(UserDefaults.standard.stringArray(forKey: ProfilesStore.shared.key("favoriteChannels")) ?? [])
     }
     func toggle(_ id: String) {
         if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }

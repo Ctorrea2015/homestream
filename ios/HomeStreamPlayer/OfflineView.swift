@@ -68,7 +68,7 @@ struct OfflineView: View {
             // Cover OUTSIDE the NavigationStack — a sheet inside it made
             // closing the player pop the stack / kick out of the app.
             PlayerView(stream: stream, title: stream.title,
-                       resumeKey: "offline-\(stream.title)", waitForReady: false, allowResume: true)
+                       resumeKey: ProfilesStore.shared.key("offline-\(stream.title)"), waitForReady: false, allowResume: true)
         }
     }
 

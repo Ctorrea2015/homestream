@@ -205,7 +205,7 @@ struct DetailView: View {
         }
         .sheet(item: $playing) { stream in
             PlayerView(stream: stream, title: meta.name,
-                       resumeKey: "pos-\(meta.id)-\(isSeries ? "\(season)-\(episode)" : "")",
+                       resumeKey: ProfilesStore.shared.key("pos-\(meta.id)-\(isSeries ? "\(season)-\(episode)" : "")"),
                        waitForReady: false, allowResume: false)
         }
     }

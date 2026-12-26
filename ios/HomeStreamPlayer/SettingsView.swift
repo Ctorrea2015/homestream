@@ -2,11 +2,34 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var settings: Settings
+    @ObservedObject private var profiles = ProfilesStore.shared
     @State private var draft = ""
     @State private var status = ""
+    @State private var showProfiles = false
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    HStack(spacing: 12) {
+                        Group {
+                            if let photo = profiles.active.photo {
+                                Image(uiImage: photo).resizable().scaledToFill()
+                            } else {
+                                Text(profiles.active.emoji).font(.system(size: 28))
+                            }
+                        }
+                        .frame(width: 48, height: 48).clipShape(Circle())
+                        .overlay(Circle().stroke(Color.orange, lineWidth: 2))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(profiles.active.name).font(.subheadline.bold())
+                            Text("\(profiles.profiles.count) profile\(profiles.profiles.count == 1 ? "" : "s") · separate history")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Switch") { showProfiles = true }
+                            .font(.caption.bold()).foregroundStyle(.orange)
+                    }
+                }
                 Section("HomeStream server") {
                     TextField("http://100.93.204.117:3000", text: $draft)
                         .autocapitalization(.none).disableAutocorrection(true)
@@ -36,6 +59,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .sheet(isPresented: $showProfiles) { ProfileSwitcherView() }
             .onAppear { draft = settings.serverURL }
         }
     }
