@@ -765,6 +765,7 @@ export async function GET(request) {
     cloud: { enabled: !!cfg.cloud?.apiKey, model: cfg.cloud?.model },
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
-    phone: { ...phoneAgentStatus(), viewerUrl, viewerReady, phonePageUrl, watcher: watcherStatus() },
+    phone: { ...phoneAgentStatus(), viewerUrl, viewerReady, phonePageUrl, watcher: watcherStatus(),
+      prepared: globalThis.__hsPhonePrepared || { active: false } },
   });
 }

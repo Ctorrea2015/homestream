@@ -32,6 +32,8 @@ struct JarvisView: View {
     @State private var viewerUrl = ""
     @State private var phonePageUrl = ""
     @State private var viewerError = ""
+    @State private var waitingForInstructions = false
+    @State private var prepareError = ""
 
     private var targetPhoneURL: String {
         !phonePageUrl.isEmpty ? phonePageUrl : viewerUrl
@@ -64,6 +66,7 @@ struct JarvisView: View {
                     orb
                     statusLine
                     console
+                    if waitingForInstructions || !prepareError.isEmpty { waitBanner }
                     if !reply.isEmpty || !error.isEmpty || !steps.isEmpty || phoneShot != nil || approvalToken != nil { responseCard }
                     nowPlayingCard
                     quickRow
@@ -123,6 +126,13 @@ struct JarvisView: View {
         .onAppear {
             speech.baseURL = settings.base
             speech.prewarmAck()
+            voiceHandled = false
+            if UserDefaults.standard.bool(forKey: "autoListenMissy") {
+                UserDefaults.standard.set(false, forKey: "autoListenMissy")
+            }
+            if !speech.listening { Task { await speech.startListening() } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .talkToMissy)) { _ in
             voiceHandled = false
             if !speech.listening { Task { await speech.startListening() } }
         }
@@ -299,6 +309,18 @@ struct JarvisView: View {
                     Text(viewerError).font(.caption2).foregroundStyle(.red)
                 }
             }
+            if status["phone"] == true {
+                Button { Task { await preparePhone() } } label: {
+                    Label("PREPARE & WAIT", systemImage: "hand.raised.fill")
+                        .font(.caption2.bold())
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(accent.opacity(0.08))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(accent.opacity(0.4), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
             if let s = stats {
                 Text("CPU \(s.cpu)%   •   RAM \(s.ramUsedGB)/\(s.ramTotalGB)G   •   DISK \(s.diskFreeGB)G free")
                     .font(.caption2.monospacedDigit()).foregroundStyle(.white.opacity(0.35))
@@ -380,6 +402,30 @@ struct JarvisView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private var waitBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: waitingForInstructions ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                    .foregroundStyle(waitingForInstructions ? .green : .red)
+                Text(waitingForInstructions ? "WAITING FOR INSTRUCTIONS" : "PHONE NOT READY")
+                    .font(.caption2.bold()).foregroundStyle(waitingForInstructions ? .green : .red)
+                Spacer()
+                Button("Stop") { Task { await stopPhoneWait() } }
+                    .font(.caption2.bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Color.red.opacity(0.65))
+                    .clipShape(Capsule())
+            }
+            if !prepareError.isEmpty { Text(prepareError).font(.caption2).foregroundStyle(.white.opacity(0.7)) }
+            Text("To freeze Missy completely, pause the task on the control page or run: iphone-control task pause <id>")
+                .font(.caption2).foregroundStyle(.white.opacity(0.4))
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.04))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke((waitingForInstructions ? Color.green : Color.red).opacity(0.3), lineWidth: 1))
     }
 
     private var responseCard: some View {
@@ -526,6 +572,40 @@ struct JarvisView: View {
     }
 
     // MARK: - Logic
+
+    func preparePhone() async {
+        guard let url = URL(string: "\(settings.serverURL)/api/phone/action") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["action": "prepare"])
+        do {
+            let (data, res) = try await URLSession.shared.data(for: req)
+            guard (res as? HTTPURLResponse)?.statusCode == 200 else {
+                waitingForInstructions = false; prepareError = "Couldn't reach the Pi"; return
+            }
+            struct R: Decodable { let ok: Bool?; let ready: Bool?; let output: String?; let screenshot: String? }
+            let r = try JSONDecoder().decode(R.self, from: data)
+            waitingForInstructions = r.ready == true
+            prepareError = r.ready == true ? "" : (r.output ?? "Phone not ready")
+            if let s = r.screenshot, let comma = s.firstIndex(of: ","),
+               let d = Data(base64Encoded: String(s[s.index(after: comma)...])) {
+                phoneShot = UIImage(data: d)
+            }
+        } catch {
+            waitingForInstructions = false; prepareError = String(error.localizedDescription)
+        }
+    }
+
+    func stopPhoneWait() async {
+        waitingForInstructions = false; prepareError = ""
+        guard let url = URL(string: "\(settings.serverURL)/api/phone/action") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["action": "clear_wait"])
+        _ = try? await URLSession.shared.data(for: req)
+    }
 
     func loadStatus() async {
         struct S: Decodable {

@@ -12,6 +12,8 @@ export default function PhonePage() {
   const [token, setToken] = useState("");
   const [text, setText] = useState("");
   const [watcher, setWatcher] = useState({ active: false, swipes: 0 });
+  const [waiting, setWaiting] = useState(false);
+  const [waitDetail, setWaitDetail] = useState("");
   const [autoPoll, setAutoPoll] = useState(true);
   const alive = useRef(true);
 
@@ -25,6 +27,7 @@ export default function PhonePage() {
       });
       const j = await r.json();
       if (j.watcher) setWatcher(j.watcher);
+      if (j.prepared) { setWaiting(!!j.prepared.active); setWaitDetail(j.prepared.detail || ""); }
       if (j.screenshot) setShot(j.screenshot);
       if (j.needsApproval) setToken(j.token || "");
       else if (body.action === "approve" || body.action === "deny" || j.ok) setToken("");
@@ -89,6 +92,22 @@ export default function PhonePage() {
         )}
       </div>
 
+      {(waiting || waitDetail) && (
+        <div className="w-full max-w-md rounded-xl border border-green-500/40 bg-green-500/10 p-3 flex items-center gap-3">
+          <div className="flex-1">
+            <div className={`text-xs font-bold ${waiting ? "text-green-300" : "text-red-300"}`}>
+              {waiting ? "WAITING FOR INSTRUCTIONS" : "PHONE NOT READY"}
+            </div>
+            {waitDetail && <div className="text-[11px] text-white/60">{waitDetail}</div>}
+            <div className="text-[10px] text-white/40 mt-1">Pause the task on the control page to freeze Missy completely.</div>
+          </div>
+          <button onClick={async () => {
+            await call({ action: "clear_wait" }, false);
+            setWaiting(false); setWaitDetail("");
+          }} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/80 text-white">Stop</button>
+        </div>
+      )}
+
       {reply && <p className="w-full max-w-md text-xs text-white/70 font-mono break-words">{reply}</p>}
 
       {token && (
@@ -101,6 +120,7 @@ export default function PhonePage() {
       )}
 
       <div className="w-full max-w-md flex flex-wrap gap-2">
+        {btn("✋ Prepare & wait", { action: "prepare" })}
         {btn("↻ Refresh", { action: "screenshot" })}
         {btn("↑ Swipe", { action: "swipe", direction: "up" })}
         {btn("↓ Swipe", { action: "swipe", direction: "down" })}

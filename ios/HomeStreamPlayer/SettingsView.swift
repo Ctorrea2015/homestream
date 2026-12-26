@@ -26,6 +26,10 @@ struct SettingsView: View {
                 Section("Devices") {
                     NavigationLink("Connect Fire TV") { DeviceConnectView() }
                 }
+                Section("Hands-free trigger") {
+                    Text("iPhone Settings → Accessibility → Touch → AssistiveTouch → Customize Single-Tap → Shortcut → \"Talk to Missy\". Tapping the floating button opens Missy and starts listening from any app.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("About") {
                     Text("Plays torrent streams directly from your server with native MKV/HEVC decode — no server-side conversion. Point it at the LAN or Tailscale address; both work.")
                         .font(.caption).foregroundStyle(.secondary)
