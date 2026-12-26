@@ -12,6 +12,7 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
     @Published var listening = false
     @Published var speaking = false
     @Published var errorText = ""
+    @Published var micLevel: Float = 0   // 0..1 live input level, for HUD diagnostics
 
     // Both recognizers run in parallel so Missy understands English or Spanish
     // without a manual switch. The higher-confidence transcript wins.
@@ -82,7 +83,9 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
         bestConfidence = 0
 
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.record, mode: .measurement, options: .duckOthers)
+        // .voiceChat enables the iPhone's voice processing (AGC + noise suppression)
+        // instead of .measurement's raw, often too-quiet input.
+        try? session.setCategory(.record, mode: .voiceChat, options: .duckOthers)
         try? session.setActive(true, options: .notifyOthersOnDeactivation)
 
         let inputNode = audioEngine.inputNode
@@ -122,9 +125,16 @@ final class SpeechCoordinator: NSObject, ObservableObject, SFSpeechRecognizerDel
             recognitionTasks.append(task)
         }
 
+        var lastLevelAt = Date.distantPast
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self = self else { return }
             for request in self.recognitionRequests { request.append(buffer) }
+            let now = Date()
+            if now.timeIntervalSince(lastLevelAt) > 0.1 {
+                lastLevelAt = now
+                let level = buffer.rmsLevel
+                Task { @MainActor in self.micLevel = level }
+            }
         }
         audioEngine.prepare()
         do { try audioEngine.start() }
@@ -332,5 +342,16 @@ extension SpeechCoordinator: AVSpeechSynthesizerDelegate {
     }
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in self.speaking = false }
+    }
+}
+
+private extension AVAudioPCMBuffer {
+    var rmsLevel: Float {
+        guard let channel = floatChannelData else { return 0 }
+        let n = Int(frameLength)
+        guard n > 0 else { return 0 }
+        var sum: Float = 0
+        for i in 0..<n { let v = channel[0][i]; sum += v * v }
+        return min(1, sqrt(sum / Float(n)) * 8)
     }
 }

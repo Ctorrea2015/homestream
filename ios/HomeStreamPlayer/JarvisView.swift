@@ -411,6 +411,11 @@ struct JarvisView: View {
                 .buttonStyle(.plain)
                 Text(speech.listening ? "mic live" : "mic idle")
                     .font(.caption2.monospaced()).foregroundStyle(speech.listening ? .green : .white.opacity(0.4))
+                if speech.listening {
+                    ProgressView(value: speech.micLevel)
+                        .tint(speech.micLevel > 0.05 ? .green : .red)
+                        .frame(width: 70)
+                }
             }
             if !speech.errorText.isEmpty {
                 Text(speech.errorText).font(.caption2).foregroundStyle(.red)
