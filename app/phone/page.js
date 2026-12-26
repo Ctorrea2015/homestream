@@ -14,6 +14,8 @@ export default function PhonePage() {
   const [watcher, setWatcher] = useState({ active: false, swipes: 0 });
   const [waiting, setWaiting] = useState(false);
   const [waitDetail, setWaitDetail] = useState("");
+  const [loop, setLoop] = useState({ active: false, cycles: 0, repeat: 0 });
+  const [lastAction, setLastAction] = useState(null);
   const [autoPoll, setAutoPoll] = useState(true);
   const alive = useRef(true);
 
@@ -27,7 +29,11 @@ export default function PhonePage() {
       });
       const j = await r.json();
       if (j.watcher) setWatcher(j.watcher);
+      if (j.loop) setLoop(j.loop);
       if (j.prepared) { setWaiting(!!j.prepared.active); setWaitDetail(j.prepared.detail || ""); }
+      if (body.action && !["status", "start_reels", "stop_reels", "start_loop", "stop_loop", "prepare", "clear_wait", "stop", "screenshot"].includes(body.action)) {
+        setLastAction(body);
+      }
       if (j.screenshot) setShot(j.screenshot);
       if (j.needsApproval) setToken(j.token || "");
       else if (body.action === "approve" || body.action === "deny" || j.ok) setToken("");
@@ -108,6 +114,13 @@ export default function PhonePage() {
         </div>
       )}
 
+      {loop.active && (
+        <div className="w-full max-w-md flex items-center justify-between rounded-lg border border-orange-500/40 bg-orange-500/10 px-3 py-2 text-xs text-orange-300">
+          <span>Loop {loop.cycles}/{loop.repeat} · {loop.lastStep || "running"}</span>
+          <button onClick={() => call({ action: "stop_loop" }, false)} className="font-bold underline">Stop loop</button>
+        </div>
+      )}
+
       {reply && <p className="w-full max-w-md text-xs text-white/70 font-mono break-words">{reply}</p>}
 
       {token && (
@@ -131,6 +144,12 @@ export default function PhonePage() {
         {watcher.active
           ? btn(`■ Stop Reels (${watcher.swipes})`, { action: "stop_reels" })
           : btn("▶ Auto Reels", { action: "start_reels" })}
+        {lastAction && (
+          <button disabled={busy || loop.active} onClick={() => call({ action: "start_loop", steps: [lastAction], repeat: 5 })}
+            className="px-3 py-2 rounded-lg text-xs font-semibold border border-orange-500/40 bg-orange-500/10 text-orange-300 hover:bg-orange-500/20 disabled:opacity-40">
+            ↻ Repeat ×5
+          </button>
+        )}
       </div>
 
       <form className="w-full max-w-md flex gap-2"

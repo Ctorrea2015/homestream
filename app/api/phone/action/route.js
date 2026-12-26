@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { executePhoneAction, phoneAgentStatus } from "@/lib/phoneAgent.js";
 import { startReelWatcher, stopReelWatcher, watcherStatus } from "@/lib/reelWatcher.js";
+import { startPhoneLoop, stopPhoneLoop, loopStatus } from "@/lib/phoneLoops.js";
 
 const prepared = () => (globalThis.__hsPhonePrepared ||= { active: false, at: 0, detail: "" });
 
@@ -18,15 +19,23 @@ export async function POST(request) {
   const action = String(body.action || "");
 
   if (action === "status") {
-    return NextResponse.json({ ok: true, watcher: watcherStatus(), phone: phoneAgentStatus(), prepared: prepared() });
+    return NextResponse.json({ ok: true, watcher: watcherStatus(), loop: loopStatus(), phone: phoneAgentStatus(), prepared: prepared() });
   }
-  if (action === "start_reels") return NextResponse.json({ ok: true, watcher: startReelWatcher() });
-  if (action === "stop_reels") return NextResponse.json({ ok: true, watcher: stopReelWatcher() });
+  if (action === "start_reels") { stopPhoneLoop(); return NextResponse.json({ ok: true, watcher: startReelWatcher(), loop: loopStatus() }); }
+  if (action === "stop_reels") return NextResponse.json({ ok: true, watcher: stopReelWatcher(), loop: loopStatus() });
+  if (action === "start_loop") {
+    const started = startPhoneLoop({ steps: body.steps, repeat: body.repeat, intervalMs: body.intervalMs });
+    return NextResponse.json({ ...started, watcher: watcherStatus(), loop: loopStatus() });
+  }
+  if (action === "stop_loop") {
+    stopPhoneLoop();
+    return NextResponse.json({ ok: true, loop: loopStatus(), watcher: watcherStatus(), output: "Loop stopped." });
+  }
 
   // "Prepare and wait" (MuseDive-style readiness handshake): verify the daemon
   // is ready and the screen is unlocked/visible before handing over to Missy.
   if (action === "prepare") {
-    stopReelWatcher();
+    stopReelWatcher(); stopPhoneLoop();
     const st = await executePhoneAction({ action: "status" }, { command: "prepare phone" });
     const shot = st.ok ? await executePhoneAction({ action: "screenshot" }, { command: "prepare phone" }) : { ok: false };
     const ready = !!(st.ok && shot.ok);
@@ -35,17 +44,17 @@ export async function POST(request) {
     p.at = Date.now();
     p.detail = ready ? `Waiting for instructions — ${st.output || "phone ready"}` : (st.error || shot.error || "Phone not ready");
     return NextResponse.json({
-      ok: ready, ready, prepared: p, watcher: watcherStatus(),
+      ok: ready, ready, prepared: p, watcher: watcherStatus(), loop: loopStatus(),
       output: p.detail, error: ready ? undefined : p.detail,
       screenshot: dataUrl(shot.images),
     });
   }
   if (action === "clear_wait" || action === "stop") {
-    stopReelWatcher();
+    stopReelWatcher(); stopPhoneLoop();
     const p = prepared();
     p.active = false;
     p.detail = "";
-    return NextResponse.json({ ok: true, prepared: p, watcher: watcherStatus(), output: "Stopped. Missy is waiting." });
+    return NextResponse.json({ ok: true, prepared: p, watcher: watcherStatus(), loop: loopStatus(), output: "Stopped. Missy is waiting." });
   }
 
   const r = await executePhoneAction(body, {
@@ -58,5 +67,5 @@ export async function POST(request) {
     const shot = await executePhoneAction({ action: "screenshot" });
     screenshot = dataUrl(shot.images);
   }
-  return NextResponse.json({ ...safe, screenshot, watcher: watcherStatus() });
+  return NextResponse.json({ ...safe, screenshot, watcher: watcherStatus(), loop: loopStatus() });
 }

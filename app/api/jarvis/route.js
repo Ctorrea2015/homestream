@@ -6,6 +6,7 @@ import path from "node:path";
 import { jarvisConfig, JARVIS_TOOLS, runTool, ollamaChat, ollamaDescribeImage, ollamaText, ollamaTranslate } from "@/lib/jarvis";
 import { phoneActionFromCommand, summarizePhoneOutput, parseApprovalCommand, parsePhoneBatch, phoneAgentStatus, pendingApprovals, denyApproval, getApproval } from "@/lib/phoneAgent.js";
 import { startReelWatcher, stopReelWatcher, watcherStatus } from "@/lib/reelWatcher.js";
+import { startPhoneLoop, stopPhoneLoop, loopStatus } from "@/lib/phoneLoops.js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -436,6 +437,27 @@ export async function POST(request) {
     });
   }
 
+  // Generic repeatable action loops ("repeat swipe up 5 times" / "stop the loop").
+  if (/\bstop\s+(?:the\s+)?(?:loop|repeating|repeat)\b/i.test(command)) {
+    stopPhoneLoop();
+    return NextResponse.json({
+      ok: true, reply: await localizeReply("Fine, I'll stop the loop.", cfg, spokenSpanish),
+      steps, toolCalls, provider: "phone-loop",
+    });
+  }
+  const loopMatch = /\b(?:repeat|loop)\s+(.+?)\s+(\d+)\s+times?\b/i.exec(command);
+  if (loopMatch) {
+    const step = phoneActionFromCommand(loopMatch[1]);
+    if (step) {
+      const started = startPhoneLoop({ steps: [step], repeat: Number(loopMatch[2]) });
+      const reply = started.ok
+        ? `Repeating \"${loopMatch[1].trim()}\" ${started.repeat} times. Say "stop the loop" to quit.`
+        : (started.error || "I can't loop that.");
+      return NextResponse.json({ ok: !!started.ok, reply: await localizeReply(reply, cfg, spokenSpanish),
+        steps, toolCalls, provider: "phone-loop", loop: loopStatus() });
+    }
+  }
+
   // Deterministic state-report sync — must run before the model, which can't
   // reliably distinguish "the projector is off" from a power request.
   if (await handleProjectorReport(command, toolCalls, steps, cfg)) {
@@ -766,6 +788,6 @@ export async function GET(request) {
     broadlink: cfg.broadlink.enabled,
     firetv: cfg.firetv.enabled && !!cfg.firetv.host,
     phone: { ...phoneAgentStatus(), viewerUrl, viewerReady, phonePageUrl, watcher: watcherStatus(),
-      prepared: globalThis.__hsPhonePrepared || { active: false } },
+      loop: loopStatus(), prepared: globalThis.__hsPhonePrepared || { active: false } },
   });
 }
