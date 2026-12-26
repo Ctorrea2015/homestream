@@ -7,7 +7,7 @@ final class ChannelFavorites: ObservableObject {
         didSet { UserDefaults.standard.set(Array(ids), forKey: ProfilesStore.shared.key("favoriteChannels")) }
     }
     init() {
-        reload()
+        ids = Set(UserDefaults.standard.stringArray(forKey: ProfilesStore.shared.key("favoriteChannels")) ?? [])
         NotificationCenter.default.addObserver(forName: .profilesDidChange, object: nil, queue: .main) { [weak self] _ in
             self?.reload()
         }

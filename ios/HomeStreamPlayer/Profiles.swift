@@ -20,9 +20,10 @@ func profilePhotoData(from image: UIImage) -> Data? {
     let maxSide: CGFloat = 240
     let scale = min(1, maxSide / max(image.size.width, image.size.height))
     let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    UIGraphicsImageRenderer(size: size).image { _ in
+    let rendered = UIGraphicsImageRenderer(size: size).image { _ in
         image.draw(in: CGRect(origin: .zero, size: size))
-    }.jpegData(compressionQuality: 0.7)
+    }
+    return rendered.jpegData(compressionQuality: 0.7)
 }
 
 final class ProfilesStore: ObservableObject {
