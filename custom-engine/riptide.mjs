@@ -20,6 +20,7 @@ import fs from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { classifyRead, computePlan, MIB } from "./priorityPlan.js";
 
 const CFG_PATH = new URL("./riptide-config.json", import.meta.url);
 const DEFAULT = { port: 3031, backend: "mock", qbUrl: "http://127.0.0.1:8080",
@@ -236,7 +237,10 @@ const qbb = {
       const fd = "----hs" + Date.now();
       const header = Buffer.from(`--${fd}\r\nContent-Disposition: form-data; name="torrents"; filename="torrent.torrent"\r\nContent-Type: application/x-bittorrent\r\n\r\n`);
       const footer = Buffer.from(`\r\n--${fd}--\r\n`);
-      addBody = Buffer.concat([header, Buffer.from(body), footer]);
+      // Streaming flags: qB downloads the playhead + first/last pieces first
+      // (MP4 moov / MKV Cues often sit at the tail), instead of rarest-first.
+      const opts = Buffer.from(`\r\n--${fd}\r\nContent-Disposition: form-data; name="sequentialDownload"\r\n\r\ntrue\r\n--${fd}\r\nContent-Disposition: form-data; name="firstLastPiecePrio"\r\n\r\ntrue`);
+      addBody = Buffer.concat([header, Buffer.from(body), opts, footer]);
       const r = await fetch(`${CFG.qbUrl}/api/v2/torrents/add`, { method: "POST", headers: { ...cookies, "Content-Type": `multipart/form-data; boundary=${fd}` }, body: addBody, signal: AbortSignal.timeout(20000) });
       if (!r.ok && r.status !== 409) throw new Error(`qB add -> HTTP ${r.status}`);
     } else {
@@ -244,6 +248,8 @@ const qbb = {
       // previous play — that's SUCCESS for us, not a failure. Otherwise the
       // resolver falls back to rqbit (slow, no seeder gate/prefetch).
       const form = new URLSearchParams({ urls: String(body || "") });
+      form.set("sequentialDownload", "true");
+      form.set("firstLastPiecePrio", "true");
       if (trackers.length) form.set("tr", trackers.join("\n"));
       const r = await fetch(`${CFG.qbUrl}/api/v2/torrents/add`, {
         method: "POST",
@@ -298,16 +304,19 @@ const qbb = {
   async onlyFiles(id, indexes) {
     const t = await qbb.byKey(id);
     if (!t) return {};
-    // File focus is BEST-EFFORT. qB's setFilePriority returns 404/500 when its
-    // session is stale or the torrent was re-added — that must not fail the
-    // whole stream (it used to bubble up as HTTP 500 and break playback).
+    // File focus is BEST-EFFORT. qB's real WebUI endpoint is
+    // /api/v2/torrents/filePrio (hash, id, priority: 0=skip, 3=maximum),
+    // one file per call — lib/qbittorrent.js:139-160 uses the same contract.
+    // The old /torrents/setFilePriority call 404'd silently, so file focus
+    // was never applied on the Riptide path.
     try {
       const files = await qb(`/torrents/files?hash=${encodeURIComponent(t._hash)}`);
-      const ids = (files || []).map((f) => f.index);
-      const off = ids.filter((x) => !indexes.includes(x));
-      const form = new URLSearchParams({ hash: t._hash, idList: indexes.join("|"), priority: "2" });
-      await qb("/torrents/setFilePriority", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form }).catch(() => {});
-      if (off.length) await qb("/torrents/setFilePriority", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ hash: t._hash, idList: off.join("|"), priority: "0" }) }).catch(() => {});
+      for (const f of (files || [])) {
+        const want = indexes.includes(f.index) ? "3" : "0";
+        if (String(f.priority || 0) === want) continue;
+        const form = new URLSearchParams({ hash: t._hash, id: String(f.index), priority: want });
+        await qb("/torrents/filePrio", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form }).catch(() => {});
+      }
     } catch {}
     return {};
   },
@@ -409,13 +418,14 @@ async function realBytesAt(fh, offset, want) {
   return bytesRead > 0 && buf.subarray(0, bytesRead).some((b) => b !== 0);
 }
 
-function serveFile(res, file, range, method) {
+function serveFile(res, file, range, method, key) {
   return fs.stat(file).then(async (st) => {
     let start = 0, end = st.size - 1;
     const m = range && /bytes=(\d*)-(\d*)/.exec(range);
     if (m && m[1]) start = parseInt(m[1], 10);
     if (m && m[2]) end = Math.min(parseInt(m[2], 10), st.size - 1);
     if (isNaN(start) || start > end) start = 0;
+    if (method === "GET" && key) trackPlayback(key, start, st.size);
     const ext = path.extname(file).toLowerCase();
     const ct = { ".mkv": "video/x-matroska", ".mp4": "video/mp4", ".avi": "video/x-msvideo", ".mov": "video/quicktime" }[ext] || "application/octet-stream";
     const headers = { "Content-Type": ct, "Accept-Ranges": "bytes", "Content-Length": String(end - start + 1) };
@@ -438,6 +448,26 @@ function serveFile(res, file, range, method) {
   }).catch(() => j(res, 404, { error_kind: "no such torrent", human_readable: "file not found" }));
 }
 let reqMethod = "GET";
+
+/* ------------- playback interest / prioritization plan (Tier 1) --------- */
+const playbacks = new Map();  // infoHash → { position, byteRate, at, plan, isSeek, jumps }
+
+/** Track the active playhead from Range reads; detect seeks and re-emphasize
+ *  the focused file in qB. Policy comes from priorityPlan.js (adapted from
+ *  TorrentPlayer's pure prioritizing logic). */
+function trackPlayback(key, position, size) {
+  const k = String(key || "").toLowerCase();
+  const prev = playbacks.get(k);
+  const r = classifyRead(prev, position, size);
+  const plan = computePlan({ position: r.position, size, byteRate: r.byteRate });
+  playbacks.set(k, { ...r, at: Date.now(), plan, jumps: (prev?.jumps || 0) + (r.isSeek ? 1 : 0) });
+  if (r.isSeek) {
+    console.log(`[engine] seek ${k.slice(0, 10)} → byte ${r.position} (jump ${Math.round(r.jumpBytes / MIB)} MiB), anchors: ${plan.anchors.map((a) => `${a.purpose}:${a.from}-${a.to}`).join(", ")}`);
+    const focus = liveness.get(k)?.focus;
+    if (Array.isArray(focus) && focus.length) BE.onlyFiles(k, focus).catch(() => {});
+  }
+  return plan;
+}
 
 /* ------------- bounded state / liveness / failover (#3 #4 #5) ----------- */
 const liveness = new Map();   // id → { at, addAt, seeders, focus, alts, failed }
@@ -484,6 +514,7 @@ setInterval(async () => {
       liveness.delete(id);
     }
   }
+  for (const [k, p] of playbacks) if (now - p.at > CFG.idleMs) playbacks.delete(k);
   if (liveness.size > MAX_STATE) {
     for (const [id, e] of [...liveness].sort((a, b) => a[1].at - b[1].at).slice(0, liveness.size - MAX_STATE)) liveness.delete(id);
   }
@@ -583,10 +614,17 @@ http.createServer(async (req, res) => {
       if (req.method === "GET" && op === "stream" && idx !== null) {
         touch(key); // active playback — never clean this up
         const f = await BE.streamPath(key, idx);
-        return serveFile(res, f, req.headers.range, req.method);
+        return serveFile(res, f, req.headers.range, req.method, key);
       }
     }
-    if (u.pathname === "/") return j(res, 200, { ok: true, engine: "Riptide", backend: CFG.backend, compat: "rqbit", features: ["seeder-gate", "failover", "stream-first", "idle-cleanup"] });
+    if (u.pathname === "/") return j(res, 200, {
+      ok: true, engine: "Riptide", backend: CFG.backend, compat: "rqbit",
+      features: ["seeder-gate", "failover", "stream-first", "idle-cleanup", "playback-priority"],
+      playbacks: [...playbacks.entries()].slice(-20).map(([hash, p]) => ({
+        hash: hash.slice(0, 10), position: p.position, byteRate: p.byteRate,
+        isSeek: p.isSeek, jumps: p.jumps, window: p.plan.window, anchors: p.plan.anchors,
+      })),
+    });
     return j(res, 404, { error: "not found" });
   } catch (e) {
     return j(res, 500, { error_kind: "internal_error", human_readable: String(e?.message || e).slice(0, 120) });

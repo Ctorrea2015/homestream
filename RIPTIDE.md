@@ -21,7 +21,25 @@ Make Riptide engine #1 by enabling it:
 { "enabled": true, "host": "http://127.0.0.1:3031" }
 ```
 
-With that file, both the stream route and ⚡ Auto resolver try **Riptide first**, then fall back to the stock rqbit daemon, then qB, then webtorrent. Remove the file (or set `enabled: false`) to go back to rqbit-first.
+With that file, the ⚡ Auto resolver tries **Riptide first**, then falls back to the stock rqbit daemon, then qB, then WebTorrent. Remove the file (or set `enabled: false`) to go back to rqbit-first.
+
+## Streaming priority (Tier 1)
+
+Riptide adds playhead-first streaming on top of its qB backend, adapted from
+TorrentPlayer's pure prioritization policy (`custom-engine/priorityPlan.js`,
+MIT OR Apache-2.0):
+
+- Every added torrent enables qB's `sequentialDownload` + `firstLastPiecePrio`
+  so the playhead and container indexes (MP4 `moov` / MKV Cues at either end)
+  arrive before the rest of the file.
+- File focus uses qB's real `/api/v2/torrents/filePrio` endpoint (priority 3 for
+  the watched file, 0 for all others).
+- Range reads update a per-torrent playhead/byte-rate estimate; seeks (jump >
+  8 MiB or backwards) are logged and re-apply file focus. `curl
+  http://127.0.0.1:3031/` reports active playback plans under `playbacks`.
+
+Exact per-piece deadlines and cancel-on-seek require qB to expose piece-level
+priority APIs (it doesn't); those belong to a future Rust swarm backend.
 
 ## Auto-start on boot (systemd)
 
