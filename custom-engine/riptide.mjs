@@ -68,8 +68,13 @@ const sw = {
   },
   async byKey(key) {
     const all = await sw.list();
-    if (/^[a-f0-9]{40}$/i.test(String(key))) return all.find((x) => x.info_hash === String(key).toLowerCase()) || null;
-    return all[Number(key)] || null;
+    const s = String(key);
+    if (/^[a-f0-9]{40}$/i.test(s)) return all.find((x) => x.info_hash === s.toLowerCase()) || null;
+    // TorrentPlayer's TorrentId is a stable id, NOT an array index — after
+    // deletions all[Number(key)] points at the wrong torrent or undefined,
+    // which made /torrents/{id} return 500 and the resolver fall to rqbit.
+    const byId = all.find((x) => String(x.id) === s);
+    return byId || all[Number(s)] || null;
   },
   async add(hash, { body, ctype }) {
     const isTorrent = /x-bittorrent/i.test(ctype);
