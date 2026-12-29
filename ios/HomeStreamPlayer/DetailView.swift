@@ -24,6 +24,9 @@ struct DetailView: View {
     @State private var loadingSources = false
     @State private var manuallyPicked = false   // user chose a source — skip prewarm
     @State private var prewarmTask: Task<Void, Never>?  // rebuild 2026-12-04
+    @State private var fireDevices: [API.FireDevice] = []
+    @State private var casting = false
+    @State private var castNote = ""
 
     // Explicit init: @EnvironmentObject makes the memberwise initializer
     // private, so callers in BrowseView can't construct DetailView otherwise.
@@ -101,6 +104,30 @@ struct DetailView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
                 .disabled(loading)
+
+                // Fire TV picker — choose which Firestick to cast to.
+                Menu {
+                    if fireDevices.isEmpty {
+                        Text("No Fire TV configured — add one in Settings")
+                    } else {
+                        ForEach(fireDevices) { d in
+                            Button {
+                                Task { await playOnFirestick(d.name) }
+                            } label: {
+                                Label("\(d.name)\(d.online == true ? " · online" : "")",
+                                      systemImage: d.online == true ? "tv" : "tv.slash")
+                            }
+                        }
+                    }
+                } label: {
+                    if casting { ProgressView().frame(maxWidth: .infinity) }
+                    else { Label("Play on Firestick", systemImage: "airplayvideo").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(.bordered)
+                .disabled(loading || casting)
+                if !castNote.isEmpty {
+                    Text(castNote).font(.caption2).foregroundStyle(.secondary)
+                }
 
                 // Source list — pick a specific source (Stremio-style).
                 Button {
@@ -193,6 +220,7 @@ struct DetailView: View {
             await prewarm()
         }
         .task { if isSeries { episodes = (try? await API(base: settings.base).episodes(id: meta.id)) ?? [] } }
+        .task { fireDevices = await API(base: settings.base).fireTVDevices() }
         .sheet(isPresented: $showEpisodes) {
             EpisodeList(episodes: episodes, currentSeason: season, currentEpisode: episode) { s, e in
                 season = s; episode = e; showEpisodes = false
@@ -208,6 +236,31 @@ struct DetailView: View {
                        resumeKey: ProfilesStore.shared.key("pos-\(meta.id)-\(isSeries ? "\(season)-\(episode)" : "")"),
                        waitForReady: false, allowResume: false)
         }
+    }
+
+    /// Resolve the real stream on the Pi, then hand it to the chosen Fire TV.
+    func playOnFirestick(_ device: String) async {
+        casting = true
+        castNote = ""
+        defer { casting = false }
+        // Use URLComponents for safe query encoding.
+        var comps = URLComponents(string: "\(settings.serverURL)/api/torrent/resolve")!
+        comps.queryItems = [
+            URLQueryItem(name: "id", value: currentId()),
+            URLQueryItem(name: "type", value: isSeries ? "series" : "movie"),
+        ]
+        guard let url = comps.url else { castNote = "Bad server URL"; return }
+        struct Res: Decodable { let ok: Bool?; let streamUrl: String?; let error: String? }
+        guard let (data, res) = try? await URLSession.shared.data(from: url),
+              (res as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONDecoder().decode(Res.self, from: data),
+              j.ok == true, let stream = j.streamUrl else {
+            castNote = "Couldn't resolve a playable source for \(device)"
+            return
+        }
+        let out = await API(base: settings.base).playOnFireTV(
+            streamUrl: stream, title: meta.name, device: device)
+        castNote = out.message
     }
 
     func currentId() -> String {

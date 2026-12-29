@@ -100,6 +100,41 @@ struct API {
         return ConnectResult(ok: false, error: j?.error ?? "HTTP \((res as? HTTPURLResponse)?.statusCode ?? 0)")
     }
 
+    // MARK: Fire TV picker
+
+    struct FireDevice: Decodable, Identifiable, Hashable {
+        let name: String
+        let host: String
+        let online: Bool?
+        var id: String { "\(name)|\(host)" }
+    }
+
+    func fireTVDevices() async -> [FireDevice] {
+        guard let (data, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/firetv/devices")),
+              (res as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+        struct R: Decodable { let devices: [FireDevice]? }
+        return (try? JSONDecoder().decode(R.self, from: data))?.devices ?? []
+    }
+
+    struct CastResult {
+        let ok: Bool
+        let message: String
+    }
+
+    func playOnFireTV(streamUrl: String, title: String, device: String) async -> CastResult {
+        var req = URLRequest(url: base.appendingPathComponent("/api/firetv/play"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(["streamUrl": streamUrl, "title": title, "device": device])
+        guard let (data, res) = try? await URLSession.shared.data(for: req) else {
+            return CastResult(ok: false, message: "Couldn't reach the Pi")
+        }
+        struct R: Decodable { let ok: Bool?; let output: String?; let error: String? }
+        let j = try? JSONDecoder().decode(R.self, from: data)
+        let ok = (res as? HTTPURLResponse)?.statusCode == 200 && j?.ok == true
+        return CastResult(ok: ok, message: ok ? "Playing on \(device)" : (j?.error ?? j?.output ?? "Cast failed"))
+    }
+
     func healthOK() async -> Bool {
         guard let (_, res) = try? await URLSession.shared.data(from: base.appendingPathComponent("/api/rqbit/health")) else { return false }
         return (res as? HTTPURLResponse)?.statusCode == 200
