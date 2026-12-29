@@ -52,7 +52,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 source "$HOME/.cargo/env"
 cd ~/homestream/custom-engine
 git clone https://github.com/torrentplayer/torrentplayer.git tp-src
-(cd tp-src && git checkout a4533bc6a5df572bd58dfb54a7ba568c013e25f3)
+(cd tp-src && git fetch --tags && git checkout v0.3.3)
 cd swarm-shim
 bash build-in-workspace.sh   # builds inside tp-src so vendored patches apply
 

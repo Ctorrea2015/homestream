@@ -9,7 +9,7 @@ TP="$ROOT/../tp-src"
 if [ ! -f "$TP/Cargo.toml" ] || [ ! -d "$TP/vendor/librqbit-dht" ]; then
   echo "Clone TorrentPlayer first:" >&2
   echo "  cd $(dirname "$ROOT") && git clone https://github.com/torrentplayer/torrentplayer.git tp-src" >&2
-  echo "  (cd tp-src && git checkout a4533bc6a5df572bd58dfb54a7ba568c013e25f3)" >&2
+  echo "  (cd tp-src && git fetch --tags && git checkout v0.3.3)" >&2
   exit 1
 fi
 

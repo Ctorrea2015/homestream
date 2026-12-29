@@ -12,7 +12,7 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-# Local clone of TorrentPlayer at a4533bc, so its [patch.crates-io] below and
+# Local clone of TorrentPlayer v0.3.3 (cb0bb966), so its [patch.crates-io] below and
 # workspace-inherited versions apply (Cargo git deps do NOT inherit patches).
 torrentplayer-torrent = { path = "../tp-src/crates/torrentplayer-torrent" }
 torrentplayer-prioritize = { path = "../tp-src/crates/torrentplayer-prioritize" }
