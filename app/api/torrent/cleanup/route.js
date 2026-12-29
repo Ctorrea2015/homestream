@@ -93,6 +93,38 @@ export async function POST(request) {
       }
     } catch (e) { results.rqbit = String(e).slice(0, 80); }
   }
+  // Riptide (qb OR swarm backend) — cleanup must reach the engine HomeStream
+  // actually used, otherwise swarm torrents stay registered and keep seeding.
+  if (engine === "riptide" || engine === "swarm" || engine === "both") {
+    try {
+      const cfg = await fs.readFile(path.join(process.cwd(), ".data", "riptide.json"), "utf8")
+        .then(JSON.parse).catch(() => ({ host: "http://127.0.0.1:3031" }));
+      const base = cfg.host.replace(/\/$/, "");
+      results.riptide = "failed";
+      for (let attempt = 1; attempt <= 3 && results.riptide !== "deleted"; attempt++) {
+        await fetch(`${base}/torrents/${infoHash}/pause`, { method: "POST" }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 200));
+        const res = await fetch(`${base}/torrents/${infoHash}/delete`, { method: "POST" }).catch(() => null);
+        if (res && res.ok) {
+          const still = await fetch(`${base}/torrents`).then((r) => r.json()).catch(() => null);
+          const gone = !still || !JSON.stringify(still).toLowerCase().includes(infoHash);
+          if (gone) { results.riptide = "deleted"; break; }
+        }
+        await new Promise((r) => setTimeout(r, 400 * attempt));
+      }
+    } catch (e) { results.riptide = String(e).slice(0, 80); }
+    // Also hit the swarm shim directly when enabled — belt-and-suspenders if
+    // Riptide's proxy is stale or pointed at the qB backend.
+    try {
+      const rc = await fs.readFile(path.join(process.cwd(), "custom-engine", "riptide-config.json"), "utf8")
+        .then(JSON.parse).catch(() => ({}));
+      if (rc.backend === "swarm") {
+        const sw = String(rc.swarmUrl || "http://127.0.0.1:3032").replace(/\/$/, "");
+        await fetch(`${sw}/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(8000) }).catch(() => {});
+        results.swarm = "deleted";
+      }
+    } catch {}
+  }
   if (engine === "qb" || engine === "both") {
     const s = await qbSession();
     if (!s) results.qb = "not configured";

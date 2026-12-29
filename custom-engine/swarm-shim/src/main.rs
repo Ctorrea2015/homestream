@@ -70,6 +70,35 @@ fn resolve_id(st: &State, key: &str) -> Option<TorrentId> {
     }
 }
 
+/// StreamEngine::remove forgets the torrent but leaves its files on disk —
+/// remove the files/cache for this info hash so playback cache doesn't pile up.
+fn remove_torrent_files(data_dir: &std::path::Path, hash: &str, info: Option<&torrentplayer_torrent::TorrentInfo>) {
+    let lower = hash.to_lowercase();
+    for base in [data_dir.join("torrentplayer-swarm"), data_dir.join("librqbit"), data_dir.to_path_buf()] {
+        if let Ok(entries) = std::fs::read_dir(&base) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                if name.contains(&lower) {
+                    let _ = if entry.path().is_dir() {
+                        std::fs::remove_dir_all(entry.path())
+                    } else {
+                        std::fs::remove_file(entry.path())
+                    };
+                }
+            }
+        }
+        if let Some(info) = info {
+            for f in &info.files {
+                if f.path.contains("..") { continue; }
+                let p = base.join(&f.path);
+                if p.starts_with(&base) {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+    }
+}
+
 fn range_start(headers: &hyper::HeaderMap) -> u64 {
     let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) else {
         return 0;
@@ -219,8 +248,12 @@ async fn handle(st: Arc<State>, req: Request<Incoming>) -> Result<Resp, hyper::E
 
         if method == Method::POST && op == "delete" {
             st.playbacks.lock().await.remove(&id);
+            let info = st.engine.info(id).ok();
             return Ok(match st.engine.remove(id).await {
-                Ok(()) => json_resp(StatusCode::OK, json!({})),
+                Ok(()) => {
+                    remove_torrent_files(&st.data_dir, &parts[1], info.as_ref());
+                    json_resp(StatusCode::OK, json!({}))
+                }
                 Err(e) => err_resp(format!("{e}")),
             });
         }
