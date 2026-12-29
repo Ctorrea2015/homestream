@@ -50,6 +50,72 @@ const CFG = {
 };
 
 const PORT = Number(CFG.port || 3031);
+const SWARM_URL = String(CFG.swarmUrl || "http://127.0.0.1:3032").replace(/\/$/, "");
+
+/** Optional Tier 2 backend: proxies Riptide's librqbit-compatible API to the
+ *  headless TorrentPlayer swarm shim (custom-engine/swarm-shim). Keeps qB as
+ *  the default and rqbit/WebTorrent fallbacks untouched. */
+const sw = {
+  async list() {
+    const r = await fetch(`${SWARM_URL}/torrents`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`swarm list -> HTTP ${r.status}`);
+    const j = await r.json();
+    return (j.torrents || []).map((t) => ({
+      id: t.id, info_hash: String(t.info_hash || "").toLowerCase(),
+      name: t.name, total_pieces: t.total_pieces || 0,
+      _hash: t.info_hash, save_path: "",
+    }));
+  },
+  async byKey(key) {
+    const all = await sw.list();
+    if (/^[a-f0-9]{40}$/i.test(String(key))) return all.find((x) => x.info_hash === String(key).toLowerCase()) || null;
+    return all[Number(key)] || null;
+  },
+  async add(hash, { body, ctype }) {
+    const isTorrent = /x-bittorrent/i.test(ctype);
+    const r = await fetch(`${SWARM_URL}/torrents`, {
+      method: "POST",
+      headers: { "Content-Type": isTorrent ? "application/x-bittorrent" : "text/plain" },
+      body: isTorrent ? body : String(body || ""),
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!r.ok) throw new Error(`swarm add -> HTTP ${r.status}`);
+    const j = await r.json().catch(() => ({}));
+    return { id: j.id, details: { id: j.id, info_hash: j.info_hash || hash } };
+  },
+  async detail(id) {
+    const t = await sw.byKey(id);
+    if (!t) throw new Error("no such torrent");
+    const r = await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`swarm detail -> HTTP ${r.status}`);
+    const j = await r.json();
+    return { output_folder: j.output_folder || "", files: (j.files || []).map((f) => ({ name: f.name, length: f.length, index: f.index })) };
+  },
+  async stats(id) {
+    const t = await sw.byKey(id);
+    if (!t) throw new Error("no such torrent");
+    const r = await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/stats`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`swarm stats -> HTTP ${r.status}`);
+    return r.json();
+  },
+  async onlyFiles() { return {}; }, // swarm engine selects files via start_playback
+  async delete(idOrHash) {
+    const t = await sw.byKey(idOrHash);
+    if (!t) return {};
+    await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/delete`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
+    return {};
+  },
+  async pause(id) {
+    const t = await sw.byKey(id);
+    if (t) await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/pause`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
+    return {};
+  },
+  async start(id) {
+    const t = await sw.byKey(id);
+    if (t) await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/start`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
+    return {};
+  },
+};
 
 /* ------------------- real seeder verification (#2) ---------------------- */
 /** UDP scrape a tracker for a 20-byte infoHash. Returns {seeders, leechers}
@@ -395,7 +461,7 @@ const qbb = {
   },
 };
 
-const BE = CFG.backend === "qb" ? qbb : mock;
+const BE = CFG.backend === "qb" ? qbb : CFG.backend === "swarm" ? sw : mock;
 
 /* --------------------------- HTTP surface -------------------------------- */
 
@@ -622,13 +688,24 @@ http.createServer(async (req, res) => {
       }
       if (req.method === "GET" && op === "stream" && idx !== null) {
         touch(key); // active playback — never clean this up
+        // Swarm backend serves real pieces via TorrentPlayer's StreamServer;
+        // redirect directly so Riptide doesn't try to read a sparse qB file.
+        if (CFG.backend === "swarm") {
+          const hash = String(key).toLowerCase();
+          res.writeHead(302, {
+            Location: `${SWARM_URL}/torrents/${encodeURIComponent(hash)}/stream/${idx}`,
+            "Cache-Control": "no-store",
+          });
+          return res.end();
+        }
         const f = await BE.streamPath(key, idx);
         return serveFile(res, f, req.headers.range, req.method, key);
       }
     }
     if (u.pathname === "/") return j(res, 200, {
       ok: true, engine: "Riptide", backend: CFG.backend, compat: "rqbit",
-      features: ["seeder-gate", "failover", "stream-first", "idle-cleanup", "playback-priority"],
+      features: ["seeder-gate", "failover", "stream-first", "idle-cleanup", "playback-priority",
+        ...(CFG.backend === "swarm" ? ["torrentplayer-swarm"] : [])],
       playbacks: [...playbacks.entries()].slice(-20).map(([hash, p]) => ({
         hash: hash.slice(0, 10), position: p.position, byteRate: p.byteRate,
         isSeek: p.isSeek, jumps: p.jumps, window: p.plan.window, anchors: p.plan.anchors,

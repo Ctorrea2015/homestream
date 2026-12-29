@@ -1,0 +1,15 @@
+[Unit]
+Description=HomeStream TorrentPlayer swarm backend
+After=network-online.target
+
+[Service]
+User=ctorres19956
+WorkingDirectory=/home/ctorres19956/homestream/custom-engine/swarm-shim
+ExecStart=/home/ctorres19956/homestream/custom-engine/swarm-shim/target/release/hs-swarm-shim
+Restart=always
+RestartSec=5
+Environment=SWARM_SHIM_PORT=3032
+Environment=SWARM_SHIM_DATA=/home/ctorres19956/.local/share/hs-swarm
+
+[Install]
+WantedBy=multi-user.target

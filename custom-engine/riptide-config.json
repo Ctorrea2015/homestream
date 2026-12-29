@@ -1,6 +1,7 @@
 {
     "port": 3031,
     "backend": "qb",
+    "swarmUrl": "http://127.0.0.1:3032",
     "qbUrl": "http://127.0.0.1:8080",
     "qbUser": "admin",
     "qbPass": "adminadmin",

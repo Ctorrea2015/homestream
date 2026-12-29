@@ -38,8 +38,44 @@ MIT OR Apache-2.0):
   8 MiB or backwards) are logged and re-apply file focus. `curl
   http://127.0.0.1:3031/` reports active playback plans under `playbacks`.
 
-Exact per-piece deadlines and cancel-on-seek require qB to expose piece-level
-priority APIs (it doesn't); those belong to a future Rust swarm backend.
+## Tier 2 — TorrentPlayer swarm backend (optional)
+
+`custom-engine/swarm-shim` is a headless Rust bridge over TorrentPlayer's
+`torrentplayer-swarm` engine (MIT OR Apache-2.0), exposing Riptide's
+librqbit-compatible HTTP API on port 3032. Unlike qB, it has exact piece
+deadlines, cancel-on-seek, adaptive per-peer queues, and faster DHT discovery.
+
+Build on the Pi (Rust 1.90+, ~20–60 min first compile):
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+cd ~/homestream/custom-engine/swarm-shim
+cargo build --release
+
+sudo cp ~/homestream/custom-engine/swarm-shim.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now swarm-shim
+curl -s http://127.0.0.1:3032/     # {"engine":"TorrentPlayerSwarm", ...}
+```
+
+Then opt Riptide into the swarm backend (qB stays available by switching back
+`"backend": "qb"`):
+
+```bash
+python3 - <<'PY'
+import json
+p = "/home/ctorres19956/homestream/custom-engine/riptide-config.json"
+d = json.load(open(p)); d["backend"] = "swarm"; json.dump(d, open(p, "w"), indent=4)
+PY
+sudo systemctl restart riptide
+curl -s http://127.0.0.1:3031/     # features includes "torrentplayer-swarm"
+```
+
+Every HTTP Range seek on `/torrents/{hash}/stream/{idx}` calls
+`Playback::update()`, moving the deadline scheduler's playhead immediately;
+`StreamServer` serves verified pieces only, so playback never reads sparse
+zero-holes.
 
 ## Auto-start on boot (systemd)
 
