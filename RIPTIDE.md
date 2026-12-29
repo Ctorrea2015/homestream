@@ -50,7 +50,10 @@ Build on the Pi (Rust 1.90+, ~20–60 min first compile):
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 source "$HOME/.cargo/env"
-cd ~/homestream/custom-engine/swarm-shim
+cd ~/homestream/custom-engine
+git clone https://github.com/torrentplayer/torrentplayer.git tp-src
+(cd tp-src && git checkout a4533bc6a5df572bd58dfb54a7ba568c013e25f3)
+cd swarm-shim
 cargo build --release
 
 sudo cp ~/homestream/custom-engine/swarm-shim.service /etc/systemd/system/

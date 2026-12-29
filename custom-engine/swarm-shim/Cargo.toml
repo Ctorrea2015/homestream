@@ -12,9 +12,15 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-torrentplayer-torrent = { git = "https://github.com/torrentplayer/torrentplayer", rev = "a4533bc6a5df572bd58dfb54a7ba568c013e25f3" }
-torrentplayer-prioritize = { git = "https://github.com/torrentplayer/torrentplayer", rev = "a4533bc6a5df572bd58dfb54a7ba568c013e25f3" }
-torrentplayer-stream = { git = "https://github.com/torrentplayer/torrentplayer", rev = "a4533bc6a5df572bd58dfb54a7ba568c013e25f3" }
+# Local clone of TorrentPlayer at a4533bc, so its [patch.crates-io] below and
+# workspace-inherited versions apply (Cargo git deps do NOT inherit patches).
+torrentplayer-torrent = { path = "../tp-src/crates/torrentplayer-torrent" }
+torrentplayer-prioritize = { path = "../tp-src/crates/torrentplayer-prioritize" }
+torrentplayer-stream = { path = "../tp-src/crates/torrentplayer-stream" }
+
+[patch.crates-io]
+librqbit-dht = { path = "../tp-src/vendor/librqbit-dht" }
+librqbit-tracker-comms = { path = "../tp-src/vendor/librqbit-tracker-comms" }
 
 [profile.release]
 opt-level = 3
