@@ -13,6 +13,9 @@ if [ ! -f "$TP/Cargo.toml" ] || [ ! -d "$TP/vendor/librqbit-dht" ]; then
   exit 1
 fi
 
+# v0.3.3's Cargo.lock pins librqbit* 9.0.1 and its vendored DHT patch.
+(cd "$TP" && git fetch --tags && git checkout v0.3.3)
+
 mkdir -p "$TP/crates/hs-swarm-shim/src"
 cp "$ROOT/src/main.rs" "$TP/crates/hs-swarm-shim/src/main.rs"
 cat > "$TP/crates/hs-swarm-shim/Cargo.toml" <<'EOF'
@@ -30,11 +33,19 @@ hyper = { workspace = true, features = ["server", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
 serde_json.workspace = true
 tokio.workspace = true
+# Force exact 9.0.1 so Cargo cannot drift to crates.io 9.1.0 (which lacks
+# DhtTransport) and must use TorrentPlayer's vendored [patch.crates-io] crates.
+librqbit = "=9.0.1"
+librqbit-core = "=9.0.1"
+librqbit-dht = "=9.0.1"
+librqbit-tracker-comms = "=9.0.1"
+librqbit-upnp = "=9.0.1"
 torrentplayer-torrent.workspace = true
 torrentplayer-prioritize.workspace = true
 torrentplayer-stream.workspace = true
 EOF
 
 cd "$TP"
+echo "TorrentPlayer commit: $(git rev-parse --short HEAD)"
 cargo build --release -p hs-swarm-shim
 echo "Built: $TP/target/release/hs-swarm-shim"
