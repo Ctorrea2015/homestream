@@ -54,7 +54,7 @@ cd ~/homestream/custom-engine
 git clone https://github.com/torrentplayer/torrentplayer.git tp-src
 (cd tp-src && git checkout a4533bc6a5df572bd58dfb54a7ba568c013e25f3)
 cd swarm-shim
-cargo build --release
+bash build-in-workspace.sh   # builds inside tp-src so vendored patches apply
 
 sudo cp ~/homestream/custom-engine/swarm-shim.service /etc/systemd/system/
 sudo systemctl daemon-reload
