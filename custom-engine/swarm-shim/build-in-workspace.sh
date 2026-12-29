@@ -35,8 +35,8 @@ serde_json.workspace = true
 tokio.workspace = true
 # Force exact 9.0.1 so Cargo cannot drift to crates.io 9.1.0 (which lacks
 # DhtTransport) and must use TorrentPlayer's vendored [patch.crates-io] crates.
-librqbit = "=9.0.1"
-librqbit-core = "=9.0.1"
+librqbit = { version = "=9.0.1", default-features = false, features = ["rust-tls"] }
+librqbit-core = { version = "=9.0.1", default-features = false, features = ["sha1-ring"] }
 librqbit-dht = "=9.0.1"
 librqbit-tracker-comms = "=9.0.1"
 librqbit-upnp = "=9.0.1"
