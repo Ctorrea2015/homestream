@@ -110,7 +110,11 @@ async function verifySeeders(infoHash) {
 
 /* ---------------------------- helpers ---------------------------------- */
 
-const j = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+const j = (res, code, obj) => {
+  if (res.headersSent || res.writableEnded) { try { res.destroy(); } catch {} return; }
+  res.writeHead(code, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(obj));
+};
 
 async function body(req) {
   const chunks = [];
@@ -445,7 +449,12 @@ function serveFile(res, file, range, method, key) {
     const node = fs.createReadStream(file, { start, end });
     node.on("error", () => { try { res.destroy(); } catch {} });
     node.pipe(res);
-  }).catch(() => j(res, 404, { error_kind: "no such torrent", human_readable: "file not found" }));
+  }).catch(() => {
+    // After res.writeHead() a 404/500 reply would throw ERR_HTTP_HEADERS_SENT
+    // and crash the whole engine — just close the already-started response.
+    if (res.headersSent) { try { res.destroy(); } catch {} return; }
+    return j(res, 404, { error_kind: "no such torrent", human_readable: "file not found" });
+  });
 }
 let reqMethod = "GET";
 
@@ -627,6 +636,7 @@ http.createServer(async (req, res) => {
     });
     return j(res, 404, { error: "not found" });
   } catch (e) {
+    if (res.headersSent) { try { res.destroy(); } catch {} return; }
     return j(res, 500, { error_kind: "internal_error", human_readable: String(e?.message || e).slice(0, 120) });
   }
 }).listen(PORT, () => console.log(`Riptide (${CFG.backend}) on http://127.0.0.1:${PORT}`));
