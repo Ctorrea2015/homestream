@@ -300,6 +300,7 @@ async function resolve(request, body) {
                   try { await fetch(`${candidate.host}/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
                 }
                 errors.push(`${infoHash.slice(0, 10)}: ${candidate.name} stream not ready — cleaned up, trying next engine`);
+                console.log(`[resolve] ${errors[errors.length - 1]}`);
                 continue;
               }
               loaded = { name: r.name, size: r.size };
@@ -318,10 +319,12 @@ async function resolve(request, body) {
             const deadSwarmMsg = /dead_swarm|no live seeders|0 live seeders/i.test(msg);
             if (candidate.name === "Riptide" && deadSwarmMsg) {
               errors.push(`${infoHash.slice(0, 10)}: Riptide rejected dead swarm — trying next source`);
+            console.log(`[resolve] ${errors[errors.length - 1]} (${msg.slice(0, 90)})`);
               deadSwarm = true;
               break;
             }
             errors.push(`${infoHash.slice(0, 10)}: ${candidate.name}: ${msg.slice(0, 70)}`);
+            console.log(`[resolve] ${errors[errors.length - 1]}`);
           }
         }
       if (!loaded && !deadSwarm) {
