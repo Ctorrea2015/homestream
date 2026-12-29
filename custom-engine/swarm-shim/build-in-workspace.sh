@@ -14,7 +14,7 @@ if [ ! -f "$TP/Cargo.toml" ] || [ ! -d "$TP/vendor/librqbit-dht" ]; then
 fi
 
 # v0.3.3's Cargo.lock pins librqbit* 9.0.1 and its vendored DHT patch.
-(cd "$TP" && git fetch --tags && git checkout v0.3.3)
+(cd "$TP" && git fetch --tags && git checkout -- Cargo.lock && git checkout v0.3.3)
 
 mkdir -p "$TP/crates/hs-swarm-shim/src"
 cp "$ROOT/src/main.rs" "$TP/crates/hs-swarm-shim/src/main.rs"
