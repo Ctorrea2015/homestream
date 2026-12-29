@@ -8,6 +8,7 @@ import { customEngineStreams } from "@/lib/customEngine";
 import { touchStream } from "@/lib/idleTorrents";
 import { warmHash } from "@/lib/warmHandoff";
 import { recordEpisode, getEpisode, getStream } from "@/lib/streamLedger";
+import { matchesTitle } from "@/lib/titleMatch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -116,8 +117,24 @@ async function resolve(request, body) {
   // 2.5. Year gate — addon results for a 2012 movie often include a hot 2023
   // sequel ("Ballad of Songbirds & Snakes") whose fresh swarm outranks the
   // original's stale badges. Filter out sources advertising a different year.
+  if (p.type === "series") {
+    try {
+      const j = await (await fetch(`https://cinemeta-live.strem.io/meta/series/${p.imdbId}.json`, {
+        signal: AbortSignal.timeout(8000),
+      })).json().catch(() => null);
+      const name = String(j?.meta?.name || "");
+      if (name) {
+        const before = candidates.length;
+        const ok = candidates.filter((s) =>
+          matchesTitle(name, new URL(s.url, base).searchParams.get("name") || s.title || ""));
+        if (ok.length) candidates = ok;
+        console.log(`[resolve] title match "${name}": ${before} -> ${candidates.length} sources`);
+      }
+    } catch {}
+  }
   if (p.type === "movie") {
     let wantedYear = null;
+    let metaName = "";
     try {
       const j = await (await fetch(`https://cinemeta-live.strem.io/meta/movie/${p.imdbId}.json`, {
         signal: AbortSignal.timeout(8000),
@@ -125,7 +142,17 @@ async function resolve(request, body) {
       const rel = String(j?.meta?.releaseInfo || j?.meta?.year || "");
       const y = /(\d{4})/.exec(rel);
       if (y) wantedYear = y[1];
+      metaName = String(j?.meta?.name || "");
     } catch {}
+    // Reject mislabeled addon results before ranking — a well-seeded torrent
+    // whose title has nothing in common with the IMDb movie must not win.
+    if (metaName) {
+      const before = candidates.length;
+      const ok = candidates.filter((s) =>
+        matchesTitle(metaName, new URL(s.url, base).searchParams.get("name") || s.title || ""));
+      if (ok.length) candidates = ok;
+      console.log(`[resolve] title match "${metaName}": ${before} -> ${candidates.length} sources`);
+    }
     if (wantedYear) {
       const before = candidates.length;
       candidates = candidates.filter((s) => {
