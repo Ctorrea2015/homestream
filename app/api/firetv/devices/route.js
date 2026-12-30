@@ -34,21 +34,21 @@ export async function GET() {
   const players = new Map();
   for (const [, host] of entries) {
     if (!online.has(host)) continue;
-    const pkg = await new Promise((resolve) => {
-      const p = spawn(adb, ["-s", host, "shell", "pm", "list", "packages"], { windowsHide: true });
+    const check = (pkgName) => new Promise((resolve) => {
+      const p = spawn(adb, ["-s", host, "shell", "pm", "list", "packages", pkgName], { windowsHide: true });
       let s = "";
       let done = false;
-      const finish = () => { if (!done) { done = true; resolve(s); } };
+      const finish = (ok) => { if (!done) { done = true; resolve(ok); } };
       p.stdout?.on("data", (d) => { s += d.toString(); });
-      p.on("error", finish);
-      p.on("close", finish);
-      setTimeout(() => { try { p.kill(); } catch {} finish(); }, 3000);
-    }).catch(() => "");
-    const p = String(pkg);
-    players.set(host, {
-      nova: p.includes("app.mpvnova.player"),
-      mpv: p.includes("is.xyz.mpv"),
-    });
+      p.on("error", () => finish(false));
+      p.on("close", (code) => finish(code === 0 && s.includes(pkgName)));
+      setTimeout(() => { try { p.kill(); } catch {} finish(s.includes(pkgName)); }, 8000);
+    }).catch(() => false);
+    const [nova, mpv] = await Promise.all([
+      check("app.mpvnova.player"),
+      check("is.xyz.mpv"),
+    ]);
+    players.set(host, { nova, mpv });
   }
   return NextResponse.json({
     ok: true,
