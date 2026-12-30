@@ -12,6 +12,7 @@ export async function POST(request) {
     streamUrl: String(b.streamUrl || ""),
     title: String(b.title || ""),
     device: String(b.device || ""),
+    player: String(b.player || ""),
   }, cfg);
   return NextResponse.json(result, { status: result.ok ? 200 : 400 });
 }

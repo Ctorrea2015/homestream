@@ -114,8 +114,8 @@ struct DetailView: View {
                             Button {
                                 Task { await playOnFirestick(d.name) }
                             } label: {
-                                Label("\(d.name)\(d.online == true ? " · online" : "")",
-                                      systemImage: d.online == true ? "tv" : "tv.slash")
+                                let tag = d.mpv == true ? " · mpv" : (d.online == true ? " · online" : "")
+                                Label("\(d.name)\(tag)", systemImage: d.online == true ? "tv" : "tv.slash")
                             }
                         }
                     }

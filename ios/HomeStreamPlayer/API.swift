@@ -106,6 +106,7 @@ struct API {
         let name: String
         let host: String
         let online: Bool?
+        let mpv: Bool?
         var id: String { "\(name)|\(host)" }
     }
 
@@ -121,11 +122,11 @@ struct API {
         let message: String
     }
 
-    func playOnFireTV(streamUrl: String, title: String, device: String) async -> CastResult {
+    func playOnFireTV(streamUrl: String, title: String, device: String, player: String = "") async -> CastResult {
         var req = URLRequest(url: base.appendingPathComponent("/api/firetv/play"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["streamUrl": streamUrl, "title": title, "device": device])
+        req.httpBody = try? JSONEncoder().encode(["streamUrl": streamUrl, "title": title, "device": device, "player": player])
         guard let (data, res) = try? await URLSession.shared.data(for: req) else {
             return CastResult(ok: false, message: "Couldn't reach the Pi")
         }
