@@ -424,7 +424,7 @@ async function resolve(request, body) {
         if (!u) return u;
         try {
           const x = new URL(u);
-          if (/^(127\.|localhost|0\.0\.0\.0)$/i.test(x.hostname)) {
+          if (/^(127\.|localhost|0\.0\.0\.0)/i.test(x.hostname)) {
             x.hostname = new URL(base).hostname;
           }
           return x.toString();
