@@ -54,8 +54,8 @@ export async function GET() {
     ok: true,
     devices: entries.map(([name, host]) => ({
       name, host, online: online.has(host),
-      nova: players.get(host)?.nova || false,
-      mpv: players.get(host)?.mpv || false,
+      nova: online.has(host) && (players.get(host)?.nova || cfg.firetv?.player === "nova"),
+      mpv: online.has(host) && (players.get(host)?.mpv || cfg.firetv?.player === "mpv"),
     })),
     default: cfg.firetv?.host || "",
   });
