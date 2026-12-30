@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { readAddons, streamUrl, normalizeStreams } from "@/lib/addons";
 import { rankStreams } from "@/lib/rankStreams";
 import { qbEnsureTorrent } from "@/lib/qbittorrent";
@@ -415,11 +417,19 @@ async function resolve(request, body) {
         ready = true; // warm read above already fetched head bytes
       }
 
-      // Record a verified playback URL for EVERY engine. For Riptide-verified
-      // sources, point at our qB engine endpoint: qB IS Riptide's download
-      // backend, so the player reads exactly the bytes Riptide verified and
-      // never touches rqbit (whose empty streams caused black screens).
-      if (engine === "Riptide") {
+      // Record a verified playback URL for EVERY engine. Riptide's backend can
+      // be qB (Tier 1) OR the Rust swarm shim (Tier 2): point at whichever
+      // actually loaded the torrent (rqbitStreamUrl = Riptide's own stream
+      // path), never hardcode engine=qb — that bypasses the swarm entirely.
+      const riptideBackend = await fs.readFile(
+        path.join(process.cwd(), "custom-engine", "riptide-config.json"), "utf8")
+        .then((s) => JSON.parse(s).backend).catch(() => "qb");
+      if (engine === "Riptide" && rqbitStreamUrl && riptideBackend === "swarm") {
+        recordEpisode(infoHash, nameHint, {
+          engine: "Riptide/swarm", host: loadedHost, streamUrl: rqbitStreamUrl,
+          name: loaded.name, size: loaded.size,
+        });
+      } else if (engine === "Riptide" && rqbitStreamUrl) {
         const qbUrl = new URL("/api/torrent/stream", base);
         qbUrl.searchParams.set("infoHash", infoHash);
         qbUrl.searchParams.set("engine", "qb");
@@ -435,10 +445,15 @@ async function resolve(request, body) {
         });
       }
 
+      // For swarm-backed Riptide, hand the player Riptide's own stream URL —
+      // /api/torrent/stream would fall through to stock rqbit/qB.
+      const finalStreamUrl = (engine === "Riptide" && riptideBackend === "swarm" && rqbitStreamUrl)
+        ? rqbitStreamUrl : abs.toString();
+
       // Warm the head pieces AFTER the ledger is in place. Doing this before
       // recordEpisode made the self-fetch miss the verified shortcut and
       // register the same hash on rqbit too (competing downloads).
-      fetch(abs, {
+      fetch(finalStreamUrl, {
         headers: { Range: "bytes=0-1048575", "User-Agent": "HomeStream/1.0 VLC/3.0" },
         signal: AbortSignal.timeout(30000),
       }).then((r) => r.arrayBuffer()).then(() => touchStream(infoHash)).catch(() => {});
@@ -457,7 +472,7 @@ async function resolve(request, body) {
         file: loaded.name,
         size: loaded.size,
         ready,
-        streamUrl: abs.toString(),
+        streamUrl: finalStreamUrl,
         rqbitStreamUrl,
       });
     } catch (e) {
