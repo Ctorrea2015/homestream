@@ -31,11 +31,11 @@ export async function GET() {
     if (m) online.add(m[1]);
   }
   const adb = cfg.firetv?.adbPath || "adb";
-  const mpvHosts = new Set();
+  const players = new Map();
   for (const [, host] of entries) {
     if (!online.has(host)) continue;
     const pkg = await new Promise((resolve) => {
-      const p = spawn(adb, ["-s", host, "shell", "pm", "list", "packages", "is.xyz.mpv"], { windowsHide: true });
+      const p = spawn(adb, ["-s", host, "shell", "pm", "list", "packages"], { windowsHide: true });
       let s = "";
       let done = false;
       const finish = () => { if (!done) { done = true; resolve(s); } };
@@ -44,11 +44,19 @@ export async function GET() {
       p.on("close", finish);
       setTimeout(() => { try { p.kill(); } catch {} finish(); }, 3000);
     }).catch(() => "");
-    if (String(pkg).includes("is.xyz.mpv")) mpvHosts.add(host);
+    const p = String(pkg);
+    players.set(host, {
+      nova: p.includes("app.mpvnova.player"),
+      mpv: p.includes("is.xyz.mpv"),
+    });
   }
   return NextResponse.json({
     ok: true,
-    devices: entries.map(([name, host]) => ({ name, host, online: online.has(host), mpv: mpvHosts.has(host) })),
+    devices: entries.map(([name, host]) => ({
+      name, host, online: online.has(host),
+      nova: players.get(host)?.nova || false,
+      mpv: players.get(host)?.mpv || false,
+    })),
     default: cfg.firetv?.host || "",
   });
 }

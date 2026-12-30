@@ -107,6 +107,7 @@ struct API {
         let host: String
         let online: Bool?
         let mpv: Bool?
+        let nova: Bool?
         var id: String { "\(name)|\(host)" }
     }
 
