@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lanStreamUrl, toolFireTV } from "../lib/jarvis.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { jarvisConfig, lanStreamUrl, toolFireTV } from "../lib/jarvis.js";
 
 // Guard must accept every stream URL HomeStream's resolver can return,
 // including Tier 2 Riptide's direct /torrents/<hash>/stream/<idx> URLs.
@@ -30,6 +33,23 @@ test("lanStreamUrl rewrites Riptide loopback URLs to a LAN IP", () => {
   assert.equal(u.port, "3031");
   assert.match(u.hostname, /^(192\.168\.|10\.|172\.)/);
   assert.doesNotMatch(u.hostname, /^127\./);
+});
+
+test("jarvisConfig preserves firetv.player override", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-firetv-cfg-"));
+  fs.mkdirSync(path.join(dir, ".data"));
+  fs.writeFileSync(path.join(dir, ".data", "jarvis.json"), JSON.stringify({
+    firetv: { enabled: true, host: "192.168.68.55:5555", player: "nova" },
+  }));
+  const old = process.cwd();
+  try {
+    process.chdir(dir);
+    const cfg = await jarvisConfig();
+    assert.equal(cfg.firetv.player, "nova");
+  } finally {
+    process.chdir(old);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("toolFireTV rejects invented third-party URLs", async () => {
