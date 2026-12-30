@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toolFireTV } from "../lib/jarvis.js";
+import { lanStreamUrl, toolFireTV } from "../lib/jarvis.js";
 
 // Guard must accept every stream URL HomeStream's resolver can return,
 // including Tier 2 Riptide's direct /torrents/<hash>/stream/<idx> URLs.
@@ -23,6 +23,13 @@ test("toolFireTV accepts HomeStream API stream URLs", async () => {
     const r = await toolFireTV({ streamUrl: u }, cfg);
     assert.notEqual(r.error, "streamUrl must come from play_movie, play_channel or play_team", u);
   }
+});
+
+test("lanStreamUrl rewrites Riptide loopback URLs to a LAN IP", () => {
+  const u = new URL(lanStreamUrl("http://127.0.0.1:3031/torrents/" + "a".repeat(40) + "/stream/0"));
+  assert.equal(u.port, "3031");
+  assert.match(u.hostname, /^(192\.168\.|10\.|172\.)/);
+  assert.doesNotMatch(u.hostname, /^127\./);
 });
 
 test("toolFireTV rejects invented third-party URLs", async () => {

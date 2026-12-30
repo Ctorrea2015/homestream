@@ -417,6 +417,21 @@ async function resolve(request, body) {
         ready = true; // warm read above already fetched head bytes
       }
 
+      // Riptide/rqbit build stream URLs against 127.0.0.1:3031 (loopback on
+      // the Pi). Clients (iPhone/Firestick) can't reach the Pi via their own
+      // loopback — rewrite loopback to the host this request arrived on.
+      const clientUrl = (u) => {
+        if (!u) return u;
+        try {
+          const x = new URL(u);
+          if (/^(127\.|localhost|0\.0\.0\.0)$/i.test(x.hostname)) {
+            x.hostname = new URL(base).hostname;
+          }
+          return x.toString();
+        } catch { return u; }
+      };
+      const publicRqbitUrl = clientUrl(rqbitStreamUrl);
+
       // Record a verified playback URL for EVERY engine. Riptide's backend can
       // be qB (Tier 1) OR the Rust swarm shim (Tier 2): point at whichever
       // actually loaded the torrent (rqbitStreamUrl = Riptide's own stream
@@ -426,7 +441,7 @@ async function resolve(request, body) {
         .then((s) => JSON.parse(s).backend).catch(() => "qb");
       if (engine === "Riptide" && rqbitStreamUrl && riptideBackend === "swarm") {
         recordEpisode(infoHash, nameHint, {
-          engine: "Riptide/swarm", host: loadedHost, streamUrl: rqbitStreamUrl,
+          engine: "Riptide/swarm", host: loadedHost, streamUrl: publicRqbitUrl,
           name: loaded.name, size: loaded.size,
         });
       } else if (engine === "Riptide" && rqbitStreamUrl) {
@@ -440,7 +455,7 @@ async function resolve(request, body) {
         });
       } else if (rqbitStreamUrl) {
         recordEpisode(infoHash, nameHint, {
-          engine, host: loadedHost, streamUrl: rqbitStreamUrl,
+          engine, host: loadedHost, streamUrl: publicRqbitUrl,
           name: loaded.name, size: loaded.size,
         });
       }
@@ -448,7 +463,7 @@ async function resolve(request, body) {
       // For swarm-backed Riptide, hand the player Riptide's own stream URL —
       // /api/torrent/stream would fall through to stock rqbit/qB.
       const finalStreamUrl = (engine === "Riptide" && riptideBackend === "swarm" && rqbitStreamUrl)
-        ? rqbitStreamUrl : abs.toString();
+        ? publicRqbitUrl : abs.toString();
 
       // Warm the head pieces AFTER the ledger is in place. Doing this before
       // recordEpisode made the self-fetch miss the verified shortcut and
@@ -473,7 +488,7 @@ async function resolve(request, body) {
         size: loaded.size,
         ready,
         streamUrl: finalStreamUrl,
-        rqbitStreamUrl,
+        rqbitStreamUrl: publicRqbitUrl,
       });
     } catch (e) {
       errors.push(`${infoHash.slice(0, 10)}: ${String(e?.message || e).slice(0, 90)}`);
