@@ -20,6 +20,7 @@ import fs from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { Readable } from "node:stream";
 import { classifyRead, computePlan, MIB } from "./priorityPlan.js";
 
 const CFG_PATH = new URL("./riptide-config.json", import.meta.url);
@@ -696,12 +697,37 @@ http.createServer(async (req, res) => {
         // Swarm backend serves real pieces via TorrentPlayer's StreamServer;
         // redirect directly so Riptide doesn't try to read a sparse qB file.
         if (CFG.backend === "swarm") {
+          // The shim redirects to StreamServer on a random 127.0.0.1 port.
+          // Never send those loopback 302s to a phone/Firestick (they'd follow
+          // them to THEIR own 127.0.0.1 and get connection refused) — follow
+          // the redirects here on the Pi and proxy the bytes out on :3031.
           const hash = String(key).toLowerCase();
-          res.writeHead(302, {
-            Location: `${SWARM_URL}/torrents/${encodeURIComponent(hash)}/stream/${idx}`,
-            "Cache-Control": "no-store",
+          const target = `${SWARM_URL}/torrents/${encodeURIComponent(hash)}/stream/${idx}`;
+          const upstream = await fetch(target, {
+            headers: req.headers.range ? { Range: req.headers.range } : {},
+            signal: AbortSignal.timeout(30000),
           });
-          return res.end();
+          if (!upstream.ok && upstream.status !== 206) {
+            const msg = await upstream.text().catch(() => "");
+            return j(res, upstream.status, { error_kind: "upstream_error", human_readable: msg.slice(0, 120) });
+          }
+          const cr = upstream.headers.get("Content-Range");
+          const start = cr ? Number(/bytes\s+(\d+)-/.exec(cr)?.[1] || 0) : 0;
+          const total = cr ? Number(/\/(\d+)$/.exec(cr)?.[1] || 0) : 0;
+          if (req.method === "GET" && total) trackPlayback(key, start, total);
+          const headers = { "Cache-Control": "no-store", "Accept-Ranges": "bytes" };
+          for (const h of ["Content-Type", "Content-Range", "Content-Length", "Accept-Ranges", "Content-Disposition"]) {
+            const v = upstream.headers.get(h);
+            if (v) headers[h] = v;
+          }
+          if (!headers["Content-Type"]) headers["Content-Type"] = "video/x-matroska";
+          res.writeHead(upstream.status, headers);
+          if (req.method === "HEAD" || !upstream.body) return res.end();
+          const node = Readable.fromWeb(upstream.body);
+          node.on("error", () => { try { res.destroy(); } catch {} });
+          res.on("close", () => { try { node.destroy(); } catch {} });
+          node.pipe(res);
+          return;
         }
         const f = await BE.streamPath(key, idx);
         return serveFile(res, f, req.headers.range, req.method, key);
