@@ -27,7 +27,7 @@ private final class PreviewPlayer: ObservableObject {
         player = p
         p.play()
         let work = DispatchWorkItem { [weak self, weak p] in
-            guard let self = self, self.player === p else { return }
+            guard let self = self, let p = p, self.player === p else { return }
             p.pause()
             self.player = nil
         }
