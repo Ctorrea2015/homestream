@@ -12,6 +12,10 @@ struct PlayerView: View {
     /// Only resume for fully-downloaded (kept/offline) movies. On a fresh
     /// torrent a saved position beyond the downloaded bytes makes rqbit stall.
     let allowResume: Bool
+    /// Stable id used by /api/progress so watch position follows the profile
+    /// across iPhone, browser and TV. When nil, progress stays local only.
+    var progressID: String? = nil
+    var poster: String? = nil
 
     @State private var position: Float = 0
     @State private var resumeApplied = false
@@ -129,7 +133,10 @@ struct PlayerView: View {
                           // made the player "just stop" on a healthy stream.
                           // Clear the resume point, but keep the player open —
                           // the user closes it with the X button.
-                          onFinished: { saved.removeObject(forKey: resumeKey) },
+                          onFinished: {
+                              saved.removeObject(forKey: resumeKey)
+                              clearServerProgress()
+                          },
                           onPlaying: { playingOK = true; playerFailed = false },
                           onError: { message in
                             errorMessage = message
@@ -322,9 +329,14 @@ struct PlayerView: View {
             // VLC handles its own buffering; only the user can reopen now.
         }
         .onDisappear {
+            saveServerProgress()
             cancellables.forEach { $0.cancel() }
             cancellables.removeAll()
         }
+        .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
+            saveServerProgress()
+        }
+        .task { await loadServerProgress() }
         // Auto-hide the controls/menu 4s after they appear, so full screen
         // stays clean. Tapping the video brings them back (and restarts this).
         .task(id: showControls) {
@@ -398,6 +410,39 @@ struct PlayerView: View {
         saved.set(next, forKey: resumeKey)
         seekTo = next
         if useMPV { mpvCoord.seek(fraction: next) }
+    }
+
+    /// Pull the profile's server resume point so watching on the web/TV carries
+    /// over to the iPhone (and vice versa).
+    private func loadServerProgress() async {
+        guard allowResume, let id = progressID, time < 5 else { return }
+        let item = await API(base: settings.base).progress(id: id, title: title, profile: ProfilesStore.shared.activeServerID)
+        guard let item, item.duration > 60 else { return }
+        let frac = Float(min(0.98, max(0, item.position / item.duration)))
+        guard frac > 0.01, frac < 0.96, frac > saved.float(forKey: resumeKey) + 0.01 else { return }
+        saved.set(frac, forKey: resumeKey)
+        seekTo = frac
+        if useMPV { mpvCoord.seek(fraction: frac) }
+    }
+
+    /// Push the current position to /api/progress for the active profile.
+    private func saveServerProgress() {
+        guard let id = progressID, duration > 60, position > 0.005, position < 0.96 else { return }
+        let pos = position * duration
+        Task {
+            await API(base: settings.base).saveProgress(
+                id: id, title: title, poster: poster,
+                position: pos, duration: duration,
+                profile: ProfilesStore.shared.activeServerID
+            )
+        }
+    }
+
+    private func clearServerProgress() {
+        guard let id = progressID else { return }
+        Task {
+            await API(base: settings.base).deleteProgress(id: id, profile: ProfilesStore.shared.activeServerID)
+        }
     }
 
     private func keepCurrent() async {

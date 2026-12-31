@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { getActiveProfileId } from "./profileState";
 
 /**
  * Tracks playback position for a <video> (pass its ref) and syncs it to the
@@ -16,6 +17,8 @@ export function useWatchProgress(videoRef, url, meta = {}) {
     let dirty = false;
     let done = false;
 
+    const profile = getActiveProfileId() || undefined;
+
     const save = (keepalive = false) => {
       if (done || !dirty) return;
       const pos = el.currentTime;
@@ -26,7 +29,7 @@ export function useWatchProgress(videoRef, url, meta = {}) {
         fetch("/api/progress", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: url }),
+          body: JSON.stringify({ id: url, profile }),
           keepalive,
         }).catch(() => {});
         return;
@@ -34,14 +37,16 @@ export function useWatchProgress(videoRef, url, meta = {}) {
       fetch("/api/progress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: url, position: pos, duration: dur, ...meta }),
+        body: JSON.stringify({ id: url, position: pos, duration: dur, ...meta, profile }),
         keepalive,
       }).catch(() => {});
     };
 
     const onMetadata = async () => {
       try {
-        const res = await fetch(`/api/progress?id=${encodeURIComponent(url)}`);
+        const q = profile ? `&profile=${encodeURIComponent(profile)}` : "";
+        const tq = meta?.title ? `&title=${encodeURIComponent(meta.title)}` : "";
+        const res = await fetch(`/api/progress?id=${encodeURIComponent(url)}${q}${tq}`);
         const out = await res.json();
         const item = out?.item;
         // resume only if meaningfully into the video and not basically finished

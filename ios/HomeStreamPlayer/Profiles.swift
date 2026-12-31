@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// Netflix-style profiles: each person gets their own server URL, Missy
-/// language, custom photo (or emoji), and separated watch progress / favorites.
+/// Netflix-style profiles shared with the HomeStream server (/api/profiles).
+/// Each profile has its own avatar photo/emoji, server URL, Missy language,
+/// server-synced watch progress, and local favorites cache.
 struct Profile: Codable, Identifiable, Hashable {
     let id: String
     var name: String
@@ -11,6 +12,8 @@ struct Profile: Codable, Identifiable, Hashable {
     var serverURL: String
     var speechLanguage: String
     var photoData: Data?
+    /// Matching id in .data/profiles.json on the HomeStream server.
+    var serverID: String? = nil
 
     var photo: UIImage? { photoData.flatMap { UIImage(data: $0) } }
 }
@@ -24,6 +27,17 @@ func profilePhotoData(from image: UIImage) -> Data? {
         image.draw(in: CGRect(origin: .zero, size: size))
     }
     return rendered.jpegData(compressionQuality: 0.7)
+}
+
+func profileDataURL(_ data: Data?) -> String? {
+    guard let data else { return nil }
+    return "data:image/jpeg;base64," + data.base64EncodedString()
+}
+
+func profilePhoto(from avatar: String) -> Data? {
+    guard avatar.hasPrefix("data:image/jpeg;base64,"),
+          let data = Data(base64Encoded: String(avatar.dropFirst("data:image/jpeg;base64,".count))) else { return nil }
+    return data
 }
 
 final class ProfilesStore: ObservableObject {
@@ -55,6 +69,7 @@ final class ProfilesStore: ObservableObject {
     }
 
     var active: Profile { profiles.first { $0.id == activeID } ?? profiles[0] }
+    var activeServerID: String? { active.serverID }
 
     func select(_ id: String) {
         guard profiles.contains(where: { $0.id == id }) else { return }
@@ -75,6 +90,7 @@ final class ProfilesStore: ObservableObject {
         guard let idx = profiles.firstIndex(where: { $0.id == id }) else { return }
         mutate(&profiles[idx])
         persist()
+        objectWillChange.send()
     }
 
     func add(name: String, emoji: String, tint: Int) {
@@ -99,10 +115,109 @@ final class ProfilesStore: ObservableObject {
             select(activeID)
         }
         persist()
+        objectWillChange.send()
     }
 
-    /// Per-profile UserDefaults key for watch progress / favorites.
+    /// Per-profile UserDefaults key for local favorites / resume cache.
     func key(_ base: String) -> String { "hs_prof_\(activeID)_\(base)" }
+
+    /// Pull the shared profile list from the server and link local profiles to it.
+    /// Existing local profiles are matched by serverID first, then by name so an
+    /// iPhone that already had profiles keeps its photo, server URL & language.
+    @MainActor
+    func syncFromServer(base: URL) async {
+        let remote = await API(base: base).serverProfiles()
+        guard !remote.isEmpty else { return }
+        var merged: [Profile] = []
+        for (i, sp) in remote.enumerated() {
+            if let idx = profiles.firstIndex(where: { $0.serverID == sp.id }) {
+                var p = profiles[idx]
+                p.name = sp.name
+                if let photo = profilePhoto(from: sp.avatar) { p.photoData = photo }
+                else if sp.avatar != "🦁" || p.photoData == nil { p.emoji = sp.avatar; p.photoData = nil }
+                p.tint = i % ProfilePalette.hex.count
+                merged.append(p)
+            } else if let idx = profiles.firstIndex(where: { $0.serverID == nil && $0.name.lowercased() == sp.name.lowercased() }) {
+                var p = profiles[idx]
+                p.serverID = sp.id
+                p.name = sp.name
+                merged.append(p)
+            } else {
+                let p = Profile(
+                    id: UUID().uuidString, name: sp.name,
+                    emoji: profilePhoto(from: sp.avatar) != nil ? "🦁" : sp.avatar,
+                    tint: i % ProfilePalette.hex.count,
+                    serverURL: active.serverURL,
+                    speechLanguage: active.speechLanguage,
+                    photoData: profilePhoto(from: sp.avatar),
+                    serverID: sp.id
+                )
+                merged.append(p)
+            }
+        }
+        profiles = merged
+        if !profiles.contains(where: { $0.id == activeID }) { activeID = profiles[0].id }
+        persist()
+        objectWillChange.send()
+    }
+
+    /// Create a profile on the server and mirror it locally.
+    @MainActor
+    func createServerProfile(name: String, emoji: String, tint: Int, photoData: Data?, base: URL) async throws {
+        let body: [String: Any] = [
+            "name": name,
+            "avatar": profileDataURL(photoData) ?? emoji,
+            "color": ProfilePalette.hex[tint % ProfilePalette.hex.count],
+        ]
+        let sp = try await API(base: base).saveServerProfile(body)
+        let acceptedEmoji = sp.avatar.hasPrefix("data:image/") ? emoji : sp.avatar
+        let p = Profile(
+            id: UUID().uuidString, name: sp.name,
+            emoji: acceptedEmoji, tint: tint,
+            serverURL: active.serverURL,
+            speechLanguage: active.speechLanguage,
+            photoData: photoData,
+            serverID: sp.id
+        )
+        profiles.append(p)
+        persist()
+        select(p.id)
+    }
+
+    /// Update a profile on the server and locally.
+    @MainActor
+    func updateServerProfile(_ localID: String, name: String, emoji: String, tint: Int,
+                             photoData: Data?, base: URL) async throws {
+        guard let idx = profiles.firstIndex(where: { $0.id == localID }) else { return }
+        var body: [String: Any] = [
+            "name": name,
+            "avatar": profileDataURL(photoData) ?? emoji,
+            "color": ProfilePalette.hex[tint % ProfilePalette.hex.count],
+        ]
+        if let sid = profiles[idx].serverID { body["id"] = sid }
+        let sp = try await API(base: base).saveServerProfile(body)
+        profiles[idx].name = sp.name
+        profiles[idx].emoji = sp.avatar.hasPrefix("data:image/") ? emoji : sp.avatar
+        profiles[idx].tint = tint
+        profiles[idx].photoData = photoData
+        profiles[idx].serverID = sp.id
+        persist()
+        objectWillChange.send()
+    }
+
+    /// Delete on the server (if linked) and locally.
+    @MainActor
+    func removeServerProfile(_ localID: String, base: URL) async {
+        guard profiles.count > 1,
+              let idx = profiles.firstIndex(where: { $0.id == localID }) else { return }
+        if let sid = profiles[idx].serverID {
+            _ = await API(base: base).deleteServerProfile(sid)
+        }
+        profiles.remove(at: idx)
+        if activeID == localID { activeID = profiles[0].id }
+        persist()
+        select(activeID)
+    }
 
     private func persist() {
         if let data = try? JSONEncoder().encode(profiles) {
@@ -117,12 +232,17 @@ extension Notification.Name {
 }
 
 enum ProfilePalette {
+    /// Matches AVATAR_PRESETS colors on the server so iPhone & web tiles look the same.
+    static let hex: [String] = [
+        "#c77d1a", "#3b7ea1", "#8e44ad", "#d35400", "#d48806", "#4b7b8c",
+        "#b35c9b", "#7c4d8d", "#3d6b99", "#4c9a6a", "#b03a48", "#697586",
+    ]
     static let colors: [Color] = [
-        Color(red: 1.0, green: 0.55, blue: 0.15),   // amber
-        Color(red: 0.0, green: 0.85, blue: 0.95),   // cyan
-        Color(red: 1.0, green: 0.35, blue: 0.62),   // pink
-        Color(red: 0.65, green: 0.45, blue: 1.0),   // purple
-        Color(red: 0.30, green: 0.85, blue: 0.45),  // green
-        Color(red: 1.0, green: 0.82, blue: 0.25),   // yellow
+        Color(red: 1.0, green: 0.55, blue: 0.15),
+        Color(red: 0.0, green: 0.85, blue: 0.95),
+        Color(red: 1.0, green: 0.35, blue: 0.62),
+        Color(red: 0.65, green: 0.45, blue: 1.0),
+        Color(red: 0.30, green: 0.85, blue: 0.45),
+        Color(red: 1.0, green: 0.82, blue: 0.25),
     ]
 }

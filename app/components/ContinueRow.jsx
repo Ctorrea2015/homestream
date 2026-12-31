@@ -1,30 +1,35 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useActiveProfileId } from "./profileState";
 
 /**
  * "Continue Watching" horizontal row — plays any partially-watched title
- * right where you left off. Position/source lives on the server, so it
- * works across every device in the house.
+ * right where you left off. Position/source lives on the server per profile,
+ * so it works across every device in the house.
  */
-export default function ContinueRow({ onSelect, refreshKey = 0 }) {
+export default function ContinueRow({ onSelect, refreshKey = 0, profileName = "" }) {
   const [items, setItems] = useState(null);
+  const profile = useActiveProfileId();
 
   useEffect(() => {
     let stale = false;
     (async () => {
-      const res = await fetch("/api/progress");
+      const q = profile ? `?profile=${encodeURIComponent(profile)}` : "";
+      const res = await fetch(`/api/progress${q}`);
       const out = await res.json();
       if (!stale) setItems(res.ok ? out.items : []);
     })();
     return () => { stale = true; };
-  }, [refreshKey]);
+  }, [refreshKey, profile]);
 
   if (!items || items.length === 0) return null;
 
   return (
     <section style={{ margin: "4px 0 8px" }}>
-      <h2 style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: 1 }}>▶ Continue Watching</h2>
+      <h2 style={{ fontSize: 13, textTransform: "uppercase", letterSpacing: 1 }}>
+        ▶ Continue Watching{profileName ? ` for ${profileName}` : ""}
+      </h2>
       <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 6 }}>
         {items.map((x) => {
           const pct = Math.min(100, Math.round((x.position / (x.duration || 1)) * 100));
@@ -55,7 +60,7 @@ export default function ContinueRow({ onSelect, refreshKey = 0 }) {
                   fetch("/api/progress", {
                     method: "DELETE",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ id: x.id }),
+                    body: JSON.stringify({ id: x.id, profile }),
                   }).then(() => setItems((cur) => cur.filter((y) => y.id !== x.id)));
                 }}
                 style={{ position: "absolute", top: 4, right: 8, background: "rgba(0,0,0,.6)", borderRadius: "50%", width: 22, height: 22, lineHeight: "22px", fontSize: 12, textAlign: "center" }}

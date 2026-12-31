@@ -3,6 +3,9 @@
 import Link from "next/link";
 import StreamPlayer from "./components/StreamPlayer";
 import ContinueRow from "./components/ContinueRow";
+import ProfilePicker from "./components/ProfilePicker";
+import ProfileAvatar from "./components/ProfileAvatar";
+import { useActiveProfileId, setActiveProfileId, useProfiles } from "./components/profileState";
 import { rankStreams } from "@/lib/rankStreams";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -28,6 +31,22 @@ const CSS = `
 .nfSearch input { width:210px; background:rgba(0,0,0,.65); border:1px solid #555; color:#fff;
   padding:7px 12px; border-radius:4px; font-size:13px; outline:none; }
 .nfSearch input:focus { border-color:#999; }
+.nfProfileWrap { position:relative; margin-left:6px; }
+.nfProfile { display:flex; align-items:center; gap:8px; background:none; border:none; cursor:pointer;
+  color:#eee; font-size:13px; font-family:inherit; padding:3px 4px; border-radius:6px; }
+.nfProfile:hover { color:#fff; }
+.nfCaret { color:#aaa; font-size:11px; }
+.nfProfileMenu { position:absolute; top:calc(100% + 8px); right:0; z-index:50; min-width:210px;
+  background:rgba(20,20,20,.97); border:1px solid #3a3a3a; border-radius:8px; padding:8px;
+  box-shadow:0 14px 40px rgba(0,0,0,.8); }
+.nfProfileTitle { color:#888; font-size:11px; text-transform:uppercase; letter-spacing:1px; padding:6px 10px; }
+.nfProfileItem { display:flex; align-items:center; gap:10px; width:100%; padding:8px 10px; border:none;
+  background:none; color:#ddd; font-size:13.5px; font-family:inherit; text-align:left; cursor:pointer;
+  border-radius:5px; text-decoration:none; }
+.nfProfileItem:hover, .nfProfileItem.on { background:#2c2c2c; color:#fff; }
+.nfCheck { margin-left:auto; color:#e50914; font-weight:900; }
+.nfProfileSep { height:1px; background:#333; margin:6px 4px; }
+.nfMenuBackdrop { position:fixed; inset:0; z-index:40; }
 .nfHero { position:relative; min-height:62vh; display:flex; align-items:flex-end; }
 .nfHeroBg { position:absolute; inset:0; background-size:cover; background-position:center 20%; }
 .nfHeroFade { position:absolute; inset:0;
@@ -215,6 +234,11 @@ export default function NetflixHome() {
   const [dInfo, setDInfo] = useState(null);     // {desc, streams, seasons, episodes, ...}
   const [playing, setPlaying] = useState(null); // {url, sources, title, poster}
   const [cwKey, setCwKey] = useState(0);
+  const [profileMenu, setProfileMenu] = useState(false);
+  const activeProfileId = useActiveProfileId();
+  const { profiles, loaded: profilesLoaded } = useProfiles();
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) || null;
+  const gate = profilesLoaded && (!activeProfileId || !activeProfile);
   const searchTimer = useRef(null);
 
   useEffect(() => {
@@ -406,6 +430,8 @@ export default function NetflixHome() {
 
   function closeDetail() { setDetail(null); setDInfo(null); }
 
+  if (gate) return <ProfilePicker gate />;
+
   const showSearch = query.trim().length > 0;
   const loading = !addons || !vod;
 
@@ -431,6 +457,46 @@ export default function NetflixHome() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
+        {activeProfile && (
+          <div className="nfProfileWrap">
+            <button className="nfProfile" onClick={() => setProfileMenu((v) => !v)}
+              aria-label={`Profile: ${activeProfile.name}`} title={`Watching as ${activeProfile.name}`}>
+              <ProfileAvatar profile={activeProfile} size={30} />
+              <span>{activeProfile.name}</span>
+              <span className="nfCaret">▾</span>
+            </button>
+            {profileMenu && (
+              <>
+                <div className="nfMenuBackdrop" onClick={() => setProfileMenu(false)} />
+                <div className="nfProfileMenu">
+                  <div className="nfProfileTitle">Switch profile</div>
+                  {profiles.map((p) => (
+                    <button className={`nfProfileItem${p.id === activeProfileId ? " on" : ""}`} key={p.id}
+                      onClick={() => {
+                        setActiveProfileId(p.id);
+                        setProfileMenu(false);
+                        setCwKey((k) => k + 1);
+                      }}>
+                      <ProfileAvatar profile={p} size={30} />
+                      <span>{p.name}</span>
+                      {p.id === activeProfileId && <span className="nfCheck">✓</span>}
+                    </button>
+                  ))}
+                  <div className="nfProfileSep" />
+                  <Link className="nfProfileItem" href="/profiles?next=/" onClick={() => setProfileMenu(false)}>
+                    ✎ Manage profiles
+                  </Link>
+                  <button className="nfProfileItem" onClick={() => {
+                    setActiveProfileId("");
+                    setProfileMenu(false);
+                  }}>
+                    ⇄ Choose profile
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </header>
 
       {playing && (
@@ -465,7 +531,8 @@ export default function NetflixHome() {
           )}
 
           <div style={{ marginTop: hero ? -8 : 12 }}>
-            <ContinueRow refreshKey={cwKey} onSelect={(x) => setPlaying({ url: x.id, title: x.title, poster: x.poster })} />
+            <ContinueRow refreshKey={cwKey} profileName={activeProfile?.name}
+              onSelect={(x) => setPlaying({ url: x.id, title: x.title, poster: x.poster })} />
             {(addons || []).length === 0 && (
               <div className="nfLoading">
                 No addons installed yet — <Link href="/addons" style={{ color: "#e50914", fontWeight: 700 }}>install Cinemeta + Torrentio</Link> for full catalogs and torrent sources.

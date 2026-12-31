@@ -4,6 +4,7 @@ struct RootView: View {
     @EnvironmentObject var settings: Settings
     @State private var tab = 0
     @State private var showJarvis = false
+    @State private var showProfileGate = false
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             TabView(selection: $tab) {
@@ -35,10 +36,18 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showJarvis) {
             JarvisView()
         }
+        .fullScreenCover(isPresented: $showProfileGate) {
+            ProfileSwitcherView()
+        }
         .onAppear {
             // App-intent / AssistiveTouch shortcut launched a cold app: open Missy
             // (JarvisView.onAppear consumes autoListenMissy and starts the mic).
-            if UserDefaults.standard.bool(forKey: "autoListenMissy") { showJarvis = true }
+            let shortcut = UserDefaults.standard.bool(forKey: "autoListenMissy")
+            if shortcut { showJarvis = true }
+            Task {
+                await ProfilesStore.shared.syncFromServer(base: settings.base)
+                if !shortcut { showProfileGate = true }
+            }
         }
         .onOpenURL { url in
             // homestream://listen — Shortcuts "Open URL" action
@@ -59,9 +68,11 @@ struct RootView: View {
 struct BrowseView: View {
     let type: String
     @EnvironmentObject var settings: Settings
+    @ObservedObject private var profiles = ProfilesStore.shared
     @State private var items: [API.Meta] = []
     @State private var error = ""
     @State private var chip = "All"
+    @State private var showProfiles = false
 
     private var chips: [String] { ["All", "Popular", "Trending", type == "movie" ? "Movies" : "Shows"] }
 
@@ -75,11 +86,31 @@ struct BrowseView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
-                            // Header
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Stream Top-Quality").font(.largeTitle).bold()
-                                Text(type == "movie" ? "Movies" : "Shows").font(.largeTitle).bold()
-                                Text("Discover premium titles").font(.subheadline).foregroundStyle(.secondary)
+                            // Header + active profile chip (tap to switch)
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Stream Top-Quality").font(.largeTitle).bold()
+                                    Text(type == "movie" ? "Movies" : "Shows").font(.largeTitle).bold()
+                                    Text("Discover premium titles").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button { showProfiles = true } label: {
+                                    HStack(spacing: 7) {
+                                        Group {
+                                            if let photo = profiles.active.photo {
+                                                Image(uiImage: photo).resizable().scaledToFill()
+                                            } else {
+                                                Text(profiles.active.emoji).font(.system(size: 20))
+                                            }
+                                        }
+                                        .frame(width: 36, height: 36)
+                                        .background(Color(hex: ProfilePalette.hex[profiles.active.tint % ProfilePalette.hex.count]).opacity(0.9))
+                                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                                        Text(profiles.active.name).font(.caption.bold()).foregroundStyle(.white)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.top, 6)
                             }
                             .padding(.horizontal, 20)
 
@@ -142,6 +173,7 @@ struct BrowseView: View {
             .navigationTitle("")
             .navigationBarHidden(true)
             .navigationDestination(for: API.Meta.self) { m in DetailView(meta: m, type: m.type ?? type) }
+            .sheet(isPresented: $showProfiles) { ProfileSwitcherView() }
             .task { await load() }
             .refreshable { await load() }
         }

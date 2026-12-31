@@ -123,7 +123,8 @@ struct JarvisView: View {
                 // own resume position (otherwise S01E01's position was applied
                 // to S01E02 and a fresh episode jumped mid-way).
                 PlayerView(stream: stream, title: stream.title,
-                           resumeKey: resumeKeyFor(stream), waitForReady: false, allowResume: false)
+                           resumeKey: resumeKeyFor(stream), waitForReady: false, allowResume: false,
+                           progressID: "jarvis-\(stream.title)")
             }
         }
         .onAppear {

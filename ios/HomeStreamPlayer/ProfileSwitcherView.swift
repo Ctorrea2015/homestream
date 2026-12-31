@@ -1,183 +1,328 @@
 import SwiftUI
 import PhotosUI
 
-/// Netflix-style profile picker with custom photos from the iPhone Photos library.
+/// Netflix-style "Choose Your Profile" gate — shared with the web Home screen
+/// via /api/profiles. Photos from the iPhone Photos library are supported.
 struct ProfileSwitcherView: View {
+    @EnvironmentObject var settings: Settings
     @ObservedObject var store = ProfilesStore.shared
     @Environment(\.dismiss) private var dismiss
 
-    @State private var newName = ""
-    @State private var newEmoji = "🦊"
-    @State private var newTint = 1
-    @State private var newPickerItem: PhotosPickerItem?
-    @State private var editPickerItem: PhotosPickerItem?
-    @State private var pendingPhotoData: Data?
-    @State private var pendingImage: UIImage?
-    @State private var editingPhotoFor: String?
-    @State private var showDeleteConfirm = false
-    @State private var deleteID: String?
+    @State private var editMode = false
+    @State private var editing: Profile? = nil     // nil = closed
+    @State private var showCreate = false
+    @State private var heroPoster: URL? = nil
+    @State private var heroTitle = ""
+    @State private var error = ""
+    @State private var busy = false
 
-    private let emojis = ["😎", "🦊", "🐱", "👾", "🦄", "🐻", "🐼", "🤖", "🐶", "🦁"]
+    private let emojis = ["🦁", "🐼", "👑", "🦊", "🐯", "🐨", "🦄", "🐙", "🤖", "👾", "🎬", "⭐"]
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.08, green: 0.08, blue: 0.08).ignoresSafeArea()
+            if let heroPoster {
+                AsyncImage(url: heroPoster) { img in
+                    img.resizable().scaledToFill()
+                        .frame(height: UIScreen.main.bounds.height * 0.58)
+                        .clipped()
+                } placeholder: { Color.clear }
+                .frame(height: UIScreen.main.bounds.height * 0.58)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea(edges: .top)
+            }
+            LinearGradient(colors: [.clear, Color(red: 0.08, green: 0.08, blue: 0.08).opacity(0.75),
+                                    Color(red: 0.08, green: 0.08, blue: 0.08)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    Spacer().frame(height: UIScreen.main.bounds.height * 0.43)
+
+                    Text("HOMESTREAM")
+                        .font(.system(size: 22, weight: .black, design: .default))
+                        .tracking(1.5)
+                        .foregroundStyle(Color(red: 0.898, green: 0.035, blue: 0.078))
+                    if !heroTitle.isEmpty {
+                        Text("Now streaming · \(heroTitle)")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                    }
+                    Text(editMode ? "Manage Profiles" : "Choose Your Profile")
+                        .font(.system(size: 26, weight: .regular))
+                        .foregroundStyle(Color.white.opacity(0.88))
+                        .padding(.top, 4)
+
+                    if !error.isEmpty {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                    }
+
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 20)],
+                              spacing: 24) {
+                        ForEach(store.profiles) { p in
+                            Button {
+                                if editMode { editing = p }
+                                else {
+                                    store.select(p.id)
+                                    dismiss()
+                                }
+                            } label: {
+                                VStack(spacing: 8) {
+                                    ZStack(alignment: .topTrailing) {
+                                        avatarView(p, size: 96)
+                                        if editMode {
+                                            Image(systemName: "pencil.circle.fill")
+                                                .font(.title3)
+                                                .foregroundStyle(Color(red: 0.898, green: 0.035, blue: 0.078))
+                                                .background(Circle().fill(Color(red: 0.08, green: 0.08, blue: 0.08)))
+                                                .offset(x: 6, y: -6)
+                                        }
+                                    }
+                                    Text(p.name)
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.white.opacity(0.9))
+                                        .lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if editMode {
+                            Button { showCreate = true } label: {
+                                VStack(spacing: 8) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 17)
+                                            .fill(Color(red: 0.55, green: 0.48, blue: 0.42))
+                                            .frame(width: 96, height: 96)
+                                        Image(systemName: "plus")
+                                            .font(.system(size: 34, weight: .light))
+                                            .foregroundStyle(.white)
+                                    }
+                                    Text("Add Profile").font(.footnote).foregroundStyle(.white.opacity(0.9))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Button { editMode = true } label: {
+                                VStack(spacing: 8) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 17)
+                                            .fill(Color(red: 0.55, green: 0.48, blue: 0.42))
+                                            .frame(width: 96, height: 96)
+                                        Image(systemName: "pencil")
+                                            .font(.system(size: 32, weight: .medium))
+                                            .foregroundStyle(.white)
+                                    }
+                                    Text("Edit").font(.footnote.bold()).foregroundStyle(.white.opacity(0.9))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 24)
+
+                    if editMode {
+                        Button("Done") { editMode = false }
+                            .font(.subheadline.bold())
+                            .padding(.horizontal, 28).padding(.vertical, 10)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 5))
+                            .foregroundStyle(Color(red: 0.08, green: 0.08, blue: 0.08))
+                            .padding(.top, 12)
+                    }
+                    Spacer().frame(height: 40)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .task {
+            await store.syncFromServer(base: settings.base)
+            await loadHero()
+        }
+        .sheet(item: $editing) { p in
+            ProfileEditor(profile: p, base: settings.base, onError: { error = $0 })
+        }
+        .sheet(isPresented: $showCreate) {
+            ProfileEditor(profile: nil, base: settings.base, onError: { error = $0 })
+        }
+    }
+
+    private func loadHero() async {
+        struct VOD: Decodable { let movies: [Movie]?; struct Movie: Decodable { let poster: String?; let title: String? } }
+        guard let (data, res) = try? await URLSession.shared.data(from: settings.base.appendingPathComponent("/api/vod")),
+              (res as? HTTPURLResponse)?.statusCode == 200,
+              let vod = try? JSONDecoder().decode(VOD.self, from: data),
+              let m = (vod.movies ?? []).first(where: { $0.poster != nil }),
+              let url = m.poster.flatMap({ URL(string: $0) }) else { return }
+        heroPoster = url
+        heroTitle = m.title ?? ""
+    }
+
+    @ViewBuilder
+    private func avatarView(_ p: Profile, size: CGFloat) -> some View {
+        ZStack {
+            if let photo = p.photo {
+                Image(uiImage: photo).resizable().scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
+            } else {
+                Text(p.emoji).font(.system(size: size * 0.52))
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Color(hex: ProfilePalette.hex[p.tint % ProfilePalette.hex.count]).opacity(0.9))
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.18)
+            .stroke(p.id == store.activeID ? Color.orange : Color.clear, lineWidth: 3))
+    }
+}
+
+/// Create or edit a profile; saves to /api/profiles so changes appear on every device.
+struct ProfileEditor: View, Identifiable {
+    let profile: Profile?
+    let base: URL
+    let onError: (String) -> Void
+    var id: String { profile?.id ?? "new" }
+
+    @ObservedObject var store = ProfilesStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name: String
+    @State private var emoji: String
+    @State private var tint: Int
+    @State private var photoData: Data?
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showDelete = false
+    @State private var error = ""
+    @State private var busy = false
+
+    private let emojis = ["🦁", "🐼", "👑", "🦊", "🐯", "🐨", "🦄", "🐙", "🤖", "👾", "🎬", "⭐"]
+
+    init(profile: Profile?, base: URL, onError: @escaping (String) -> Void) {
+        self.profile = profile
+        self.base = base
+        self.onError = onError
+        _name = State(initialValue: profile?.name ?? "")
+        _emoji = State(initialValue: profile?.emoji ?? "🦁")
+        _tint = State(initialValue: profile?.tint ?? 0)
+        _photoData = State(initialValue: profile?.photoData)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 22) {
-                    Text("Who's watching?")
-                        .font(.system(.title2, design: .monospaced)).bold()
-                        .foregroundStyle(.orange)
-
-                    // Profile avatars — tap to switch, camera badge to change photo.
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 20) {
-                            ForEach(store.profiles) { p in
-                                VStack(spacing: 6) {
-                                    ZStack(alignment: .bottomTrailing) {
-                                        avatar(p, size: 74, active: p.id == store.activeID)
-                                            .onTapGesture { store.select(p.id); dismiss() }
-                                        if store.profiles.count > 1 {
-                                            Button {
-                                                deleteID = p.id
-                                                showDeleteConfirm = true
-                                            } label: {
-                                                Image(systemName: "minus.circle.fill")
-                                                    .foregroundStyle(.red)
-                                                    .background(Circle().fill(.black))
-                                                    .font(.caption)
-                                            }
-                                            .offset(x: 6, y: 4)
-                                        }
-                                    }
-                                    PhotosPicker(selection: $editPickerItem, matching: .images) {
-                                        Label("Photo", systemImage: "camera.fill")
-                                            .font(.caption2)
-                                            .foregroundStyle(.white.opacity(0.65))
-                                    }
-                                    .onChange(of: editPickerItem) { _ in editingPhotoFor = p.id }
-                                    Text(p.name)
-                                        .font(.caption).foregroundStyle(.white)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                    }
-
-                    Divider().overlay(.white.opacity(0.15))
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("ADD PROFILE").font(.caption2.bold()).foregroundStyle(.orange)
-                        HStack(spacing: 12) {
-                            if let img = pendingImage {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 16) {
+                        ZStack {
+                            if let photoData = photoData, let img = UIImage(data: photoData) {
                                 Image(uiImage: img).resizable().scaledToFill()
-                                    .frame(width: 52, height: 52).clipShape(Circle())
+                                    .frame(width: 84, height: 84)
+                                    .clipShape(RoundedRectangle(cornerRadius: 15))
                             } else {
-                                Text(newEmoji).font(.system(size: 32))
-                                    .frame(width: 52, height: 52)
-                                    .background(ProfilePalette.colors[newTint % ProfilePalette.colors.count].opacity(0.2))
-                                    .clipShape(Circle())
-                            }
-                            TextField("Name (e.g. Mia)", text: $newName)
-                                .textFieldStyle(.plain)
-                                .padding(10)
-                                .background(Color.white.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .foregroundStyle(.white)
-                        }
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(Array(emojis.enumerated()), id: \.offset) { i, e in
-                                    Button {
-                                        newEmoji = e; newTint = (i + 1) % ProfilePalette.colors.count
-                                        pendingPhotoData = nil; pendingImage = nil; newPickerItem = nil
-                                    } label: {
-                                        Text(e).font(.title3)
-                                            .padding(6)
-                                            .background(newEmoji == e && pendingImage == nil
-                                                        ? Color.orange.opacity(0.3) : Color.white.opacity(0.06))
-                                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    }
-                                }
+                                Text(emoji).font(.system(size: 44))
+                                    .frame(width: 84, height: 84)
+                                    .background(Color(hex: ProfilePalette.hex[tint % ProfilePalette.hex.count]).opacity(0.9))
+                                    .clipShape(RoundedRectangle(cornerRadius: 15))
                             }
                         }
-                        HStack {
-                            PhotosPicker(selection: $newPickerItem, matching: .images) {
-                                Label("Choose photo", systemImage: "photo.on.rectangle")
-                                    .font(.caption.bold())
-                                    .foregroundStyle(.orange)
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(Color.orange.opacity(0.1))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }
-                            Spacer()
-                            Button("Add profile") {
-                                store.add(name: newName, emoji: newEmoji, tint: newTint)
-                                if let data = pendingPhotoData {
-                                    store.updateActive { $0.photoData = data }
-                                }
-                                newName = ""; pendingPhotoData = nil; pendingImage = nil; newPickerItem = nil
-                            }
-                            .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty && pendingPhotoData == nil)
-                            .font(.caption.bold())
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(Color.orange)
-                            .foregroundStyle(.black)
+                        TextField("Profile name", text: $name)
+                            .textFieldStyle(.plain).padding(12)
+                            .background(Color.white.opacity(0.08))
                             .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .foregroundStyle(.white)
+                    }
+                    Text("AVATAR").font(.caption2.bold()).foregroundStyle(.orange)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 10)]) {
+                        ForEach(Array(emojis.enumerated()), id: \.offset) { i, e in
+                            Button {
+                                emoji = e
+                                tint = i % ProfilePalette.hex.count
+                                photoData = nil
+                                pickerItem = nil
+                            } label: {
+                                Text(e).font(.title2)
+                                    .frame(width: 50, height: 50)
+                                    .background(Color(hex: ProfilePalette.hex[i % ProfilePalette.hex.count])
+                                        .opacity(emoji == e && photoData == nil ? 0.9 : 0.25))
+                                    .clipShape(RoundedRectangle(cornerRadius: 11))
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(14)
-                    .background(Color.white.opacity(0.04))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        Label("Upload a photo", systemImage: "photo.on.rectangle")
+                            .font(.subheadline.bold()).foregroundStyle(.orange)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(Color.orange.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
+                    if let p = profile, store.profiles.count > 1 {
+                        Button("Delete Profile", role: .destructive) { showDelete = true }
+                    }
                 }
                 .padding()
             }
-            .navigationTitle("Profiles")
+            .background(Color(red: 0.09, green: 0.09, blue: 0.09).ignoresSafeArea())
+            .navigationTitle(profile == nil ? "Add Profile" : "Edit Profile")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button("Save") { Task { await save() } }.disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .task(id: newPickerItem) {
-                guard let item = newPickerItem,
+            .task(id: pickerItem) {
+                guard let item = pickerItem,
                       let data = try? await item.loadTransferable(type: Data.self),
                       let img = UIImage(data: data),
                       let jpeg = profilePhotoData(from: img) else { return }
-                pendingPhotoData = jpeg
-                pendingImage = img
+                photoData = jpeg
             }
-            .task(id: editPickerItem) {
-                guard let target = editingPhotoFor, let item = editPickerItem,
-                      let data = try? await item.loadTransferable(type: Data.self),
-                      let img = UIImage(data: data),
-                      let jpeg = profilePhotoData(from: img) else { return }
-                store.update(target) { $0.photoData = jpeg }
-                editPickerItem = nil
-                editingPhotoFor = nil
-            }
-            .alert("Delete profile?", isPresented: $showDeleteConfirm) {
+            .alert("Delete profile?", isPresented: $showDelete) {
                 Button("Cancel", role: .cancel) {}
                 Button("Delete", role: .destructive) {
-                    if let id = deleteID { store.remove(id) }
+                    if let p = profile {
+                        Task {
+                            await store.removeServerProfile(p.id, base: base)
+                            dismiss()
+                        }
+                    }
                 }
             } message: {
-                Text("Watch history and settings for that profile will stay on the device but won't be shown.")
+                Text("This removes the profile and its watch history from all devices.")
             }
         }
     }
 
-    @ViewBuilder
-    private func avatar(_ p: Profile, size: CGFloat, active: Bool) -> some View {
-        ZStack {
-            if let photo = p.photo {
-                Image(uiImage: photo).resizable().scaledToFill()
-                    .frame(width: size - 6, height: size - 6)
-                    .clipShape(Circle())
+    private func save() async {
+        busy = true
+        error = ""
+        do {
+            if let p = profile {
+                try await store.updateServerProfile(p.id, name: name.trimmingCharacters(in: .whitespaces),
+                                                    emoji: emoji, tint: tint, photoData: photoData, base: base)
             } else {
-                Text(p.emoji).font(.system(size: size * 0.45))
+                try await store.createServerProfile(name: name.trimmingCharacters(in: .whitespaces),
+                                                    emoji: emoji, tint: tint, photoData: photoData, base: base)
             }
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+            onError(error.localizedDescription)
         }
-        .frame(width: size, height: size)
-        .background(ProfilePalette.colors[p.tint % ProfilePalette.colors.count].opacity(0.18))
-        .clipShape(Circle())
-        .overlay(Circle().stroke(active ? .orange : Color.white.opacity(0.25), lineWidth: active ? 3 : 1))
+        busy = false
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        let s = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var v: UInt64 = 0
+        Scanner(string: s).scanHexInt64(&v)
+        self.init(red: Double((v >> 16) & 0xFF) / 255,
+                  green: Double((v >> 8) & 0xFF) / 255,
+                  blue: Double(v & 0xFF) / 255)
     }
 }
