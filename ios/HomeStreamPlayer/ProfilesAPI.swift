@@ -45,7 +45,16 @@ extension API {
         let (data, res) = try await URLSession.shared.data(for: req)
         let code = (res as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
-            let msg = String(data: data, encoding: .utf8) ?? "HTTP \(code)"
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            let msg: String
+            if code == 404 || raw.localizedCaseInsensitiveContains("<!doctype html") || raw.localizedCaseInsensitiveContains("<html") {
+                msg = "HTTP 404 — this HomeStream server is an older build. Pull the latest code on the Pi and restart it."
+            } else if let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let err = j["error"] as? String {
+                msg = err
+            } else {
+                msg = "HTTP \(code): \(String(raw.prefix(160)))"
+            }
             throw NSError(domain: "Profiles", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
         }
         struct R: Codable { let profile: ServerProfile? }
