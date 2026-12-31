@@ -428,7 +428,7 @@ struct PlayerView: View {
     /// Push the current position to /api/progress for the active profile.
     private func saveServerProgress() {
         guard let id = progressID, duration > 60, position > 0.005, position < 0.96 else { return }
-        let pos = position * duration
+        let pos = Double(position) * duration
         Task {
             await API(base: settings.base).saveProgress(
                 id: id, title: title, poster: poster,
