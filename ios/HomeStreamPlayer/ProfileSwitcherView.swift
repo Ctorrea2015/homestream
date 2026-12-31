@@ -295,8 +295,8 @@ struct ProfileEditor: View, Identifiable {
                 loadingPhoto = true
                 defer { loadingPhoto = false; pickerItem = nil }
                 do {
-                    let data = try await item.loadTransferable(type: Data.self)
-                    guard let img = UIImage(data: data),
+                    guard let data = try await item.loadTransferable(type: Data.self),
+                          let img = UIImage(data: data),
                           let jpeg = profilePhotoData(from: img) else {
                         error = "Couldn't read that photo — try a JPEG or PNG."
                         return
