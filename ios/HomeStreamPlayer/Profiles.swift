@@ -35,9 +35,17 @@ func profileDataURL(_ data: Data?) -> String? {
 }
 
 func profilePhoto(from avatar: String) -> Data? {
-    guard avatar.hasPrefix("data:image/jpeg;base64,"),
-          let data = Data(base64Encoded: String(avatar.dropFirst("data:image/jpeg;base64,".count))) else { return nil }
-    return data
+    let prefixes = ["data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,", "data:image/jpg;base64,"]
+    for p in prefixes where avatar.hasPrefix(p) {
+        return Data(base64Encoded: String(avatar.dropFirst(p.count)))
+    }
+    return nil
+}
+
+/// Server avatars are either a photo data URL or one of the preset emojis.
+func isPresetEmoji(_ s: String) -> Bool {
+    let presets = ["🦁", "🐼", "👑", "🦊", "🐯", "🐨", "🦄", "🐙", "🤖", "👾", "🎬", "⭐"]
+    return presets.contains(s)
 }
 
 final class ProfilesStore: ObservableObject {
@@ -133,8 +141,12 @@ final class ProfilesStore: ObservableObject {
             if let idx = profiles.firstIndex(where: { $0.serverID == sp.id }) {
                 var p = profiles[idx]
                 p.name = sp.name
-                if let photo = profilePhoto(from: sp.avatar) { p.photoData = photo }
-                else if sp.avatar != "🦁" || p.photoData == nil { p.emoji = sp.avatar; p.photoData = nil }
+                if let photo = profilePhoto(from: sp.avatar) {
+                    p.photoData = photo
+                } else if isPresetEmoji(sp.avatar) {
+                    p.emoji = sp.avatar
+                    p.photoData = nil
+                }
                 p.tint = i % ProfilePalette.hex.count
                 merged.append(p)
             } else if let idx = profiles.firstIndex(where: { $0.serverID == nil && $0.name.lowercased() == sp.name.lowercased() }) {
@@ -145,7 +157,7 @@ final class ProfilesStore: ObservableObject {
             } else {
                 let p = Profile(
                     id: UUID().uuidString, name: sp.name,
-                    emoji: profilePhoto(from: sp.avatar) != nil ? "🦁" : sp.avatar,
+                    emoji: isPresetEmoji(sp.avatar) ? sp.avatar : "🦁",
                     tint: i % ProfilePalette.hex.count,
                     serverURL: active.serverURL,
                     speechLanguage: active.speechLanguage,

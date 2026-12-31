@@ -198,6 +198,7 @@ struct ProfileEditor: View, Identifiable {
     @State private var showDelete = false
     @State private var error = ""
     @State private var busy = false
+    @State private var loadingPhoto = false
 
     private let emojis = ["🦁", "🐼", "👑", "🦊", "🐯", "🐨", "🦄", "🐙", "🤖", "👾", "🎬", "⭐"]
 
@@ -259,7 +260,19 @@ struct ProfileEditor: View, Identifiable {
                             .background(Color.orange.opacity(0.12))
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
-                    if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.red) }
+                    if loadingPhoto {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Processing photo…").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !error.isEmpty {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
                     if let p = profile, store.profiles.count > 1 {
                         Button("Delete Profile", role: .destructive) { showDelete = true }
                     }
@@ -273,15 +286,26 @@ struct ProfileEditor: View, Identifiable {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Save") { Task { await save() } }.disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Save") { Task { await save() } }
+                        .disabled(busy || loadingPhoto || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .task(id: pickerItem) {
-                guard let item = pickerItem,
-                      let data = try? await item.loadTransferable(type: Data.self),
-                      let img = UIImage(data: data),
-                      let jpeg = profilePhotoData(from: img) else { return }
-                photoData = jpeg
+                guard let item = pickerItem else { return }
+                loadingPhoto = true
+                defer { loadingPhoto = false; pickerItem = nil }
+                do {
+                    let data = try await item.loadTransferable(type: Data.self)
+                    guard let img = UIImage(data: data),
+                          let jpeg = profilePhotoData(from: img) else {
+                        error = "Couldn't read that photo — try a JPEG or PNG."
+                        return
+                    }
+                    photoData = jpeg
+                    error = ""
+                } catch {
+                    self.error = "Couldn't load that photo: \(error.localizedDescription)"
+                }
             }
             .alert("Delete profile?", isPresented: $showDelete) {
                 Button("Cancel", role: .cancel) {}
@@ -312,8 +336,9 @@ struct ProfileEditor: View, Identifiable {
             }
             dismiss()
         } catch {
-            self.error = error.localizedDescription
-            onError(error.localizedDescription)
+            let msg = "Couldn't save to HomeStream (\(base.absoluteString)): \(error.localizedDescription). Check your server address in Settings."
+            self.error = msg
+            onError(msg)
         }
         busy = false
     }
