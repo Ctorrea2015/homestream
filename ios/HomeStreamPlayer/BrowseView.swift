@@ -114,34 +114,8 @@ struct BrowseView: View {
                             }
                             .padding(.horizontal, 20)
 
-                            // Hero card
-                            if let hero = items.first {
-                                NavigationLink(value: hero) {
-                                    ZStack(alignment: .bottomLeading) {
-                                        AsyncImage(url: hero.backdropURL) { img in
-                                            img.resizable().scaledToFill().frame(height: 260).clipped()
-                                        } placeholder: {
-                                            Color.gray.opacity(0.3).frame(height: 260)
-                                        }
-                                        LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .top, endPoint: .bottom)
-                                            .frame(height: 260)
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            Text(hero.name).font(.title2).bold().foregroundStyle(.white)
-                                            Text(hero.metaLine).font(.caption).foregroundStyle(.white.opacity(0.8))
-                                            HStack {
-                                                Label("PLAY", systemImage: "play.fill").font(.caption.bold())
-                                                    .padding(.horizontal, 14).padding(.vertical, 8)
-                                                    .background(Color.orange, in: Capsule()).foregroundStyle(.white)
-                                                Spacer()
-                                            }
-                                        }
-                                        .padding(16)
-                                    }
-                                    .cornerRadius(16)
-                                    .padding(.horizontal, 20)
-                                }
-                                .buttonStyle(.plain)
-                            }
+                            // Rotating hero billboard with muted previews
+                            HeroCarousel(items: Array(items.prefix(8)), type: type, settings: settings)
 
                             // Category chips
                             ScrollView(.horizontal, showsIndicators: false) {

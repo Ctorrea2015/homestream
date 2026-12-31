@@ -283,6 +283,21 @@ struct API {
     }
     private struct CatalogResponse: Decodable { let metas: [Meta] }
 
+    /// Short muted preview clip for a catalog title, matched against your VOD provider.
+    func previewURL(type: String, title: String, year: String? = nil) async -> URL? {
+        guard var comps = URLComponents(url: base.appendingPathComponent("/api/preview"), resolvingAgainstBaseURL: false) else { return nil }
+        var q = [URLQueryItem(name: "type", value: type), URLQueryItem(name: "title", value: title)]
+        if let year = year, !year.isEmpty { q.append(URLQueryItem(name: "year", value: year)) }
+        comps.queryItems = q
+        guard let url = comps.url,
+              let (data, res) = try? await URLSession.shared.data(from: url),
+              (res as? HTTPURLResponse)?.statusCode == 200,
+              let j = try? JSONDecoder().decode(PreviewResponse.self, from: data),
+              let s = j.url, let preview = URL(string: s) else { return nil }
+        return preview
+    }
+    private struct PreviewResponse: Decodable { let url: String? }
+
     /// Meta for a title (our route proxies Cinemeta for tt ids).
     func meta(type: String, id: String) async throws -> Meta? {
         let d = try await get("/stremio/meta/\(type)/\(id).json")
