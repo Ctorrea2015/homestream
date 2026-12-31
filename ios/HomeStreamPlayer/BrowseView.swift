@@ -37,17 +37,17 @@ struct RootView: View {
             JarvisView()
         }
         .fullScreenCover(isPresented: $showProfileGate) {
-            ProfileSwitcherView()
+            ProfileSwitcherView { showProfileGate = false }
         }
         .onAppear {
             // App-intent / AssistiveTouch shortcut launched a cold app: open Missy
             // (JarvisView.onAppear consumes autoListenMissy and starts the mic).
             let shortcut = UserDefaults.standard.bool(forKey: "autoListenMissy")
             if shortcut { showJarvis = true }
-            Task {
-                await ProfilesStore.shared.syncFromServer(base: settings.base)
-                if !shortcut { showProfileGate = true }
-            }
+            // Show the profile picker immediately on cold launch; pull shared
+            // profiles from the server in the background so it never blocks.
+            if !shortcut { showProfileGate = true }
+            Task { await ProfilesStore.shared.syncFromServer(base: settings.base) }
         }
         .onOpenURL { url in
             // homestream://listen — Shortcuts "Open URL" action

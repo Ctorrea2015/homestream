@@ -15,6 +15,8 @@ struct ProfileSwitcherView: View {
     @State private var heroTitle = ""
     @State private var error = ""
     @State private var busy = false
+    /// Optional callback used by the launch gate to return straight to Home.
+    var onPick: (() -> Void)? = nil
 
     private let emojis = ["🦁", "🐼", "👑", "🦊", "🐯", "🐨", "🦄", "🐙", "🤖", "👾", "🎬", "⭐"]
 
@@ -65,6 +67,7 @@ struct ProfileSwitcherView: View {
                                 if editMode { editing = p }
                                 else {
                                     store.select(p.id)
+                                    onPick?()
                                     dismiss()
                                 }
                             } label: {
