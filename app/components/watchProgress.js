@@ -43,6 +43,10 @@ export function useWatchProgress(videoRef, url, meta = {}) {
     };
 
     const onMetadata = async () => {
+      // Fresh torrents are downloaded sequentially from byte 0. Jumping to a
+      // saved position (e.g. 48%) asks for bytes that aren't on disk yet and
+      // stalls playback — same guard iOS uses (allowResume: false).
+      if (/\/api\/torrent\/stream|\/torrents\/[a-f0-9]{40}\/stream\//i.test(String(url || ""))) return;
       try {
         const q = profile ? `&profile=${encodeURIComponent(profile)}` : "";
         const tq = meta?.title ? `&title=${encodeURIComponent(meta.title)}` : "";

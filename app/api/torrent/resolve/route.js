@@ -285,12 +285,13 @@ async function resolve(request, body) {
               // in the ledger makes every play start with a 404 storm.
               let streamReady = true;
               try {
-                // Riptide's streamPath polls up to 10s for qB's sparse file —
-                // a 5s client timeout wrongly rejected healthy Riptide during
-                // exactly that window. 15s covers the file wait + margin.
+                // Riptide's streamPath polls up to 10s for qB's sparse file,
+                // then waits up to 40s for real (non-hole) bytes at the range
+                // start. A 15s probe killed healthy cold swarms and deleted the
+                // torrent before qB could deliver the first piece.
                 const probe = await fetch(r.streamUrl, {
                   headers: { Range: "bytes=0-0", "User-Agent": "HomeStream/1.0" },
-                  signal: AbortSignal.timeout(15000),
+                  signal: AbortSignal.timeout(candidate.name === "Riptide" ? 55000 : 15000),
                 });
                 streamReady = probe.ok || probe.status === 206;
               } catch { streamReady = false; }
@@ -357,7 +358,12 @@ async function resolve(request, body) {
         const rid = infoHash; // stream URL now uses the hash; use it directly for stats polling
         if (rid) {
           const host = loadedHost;
-          await new Promise((r) => setTimeout(r, 1500)); // brief grace for peers to connect
+          // Riptide already ran a real UDP seeder scrape before adding, so a
+          // cold qB magnet just needs time for metadata + peers to connect.
+          // 1.5s judged healthy swarms dead and deleted them on the spot.
+          const peerGrace = engine === "Riptide" ? 8000 : 1500;
+          const byteWait = engine === "Riptide" ? 20000 : 4000;
+          await new Promise((r) => setTimeout(r, peerGrace));
           const peers = await rqPeerCount(rid, host);
           if (peers.live === 0) {
             // A FINISHED torrent has 0 peers (everyone dropped off) but ALL its
@@ -392,11 +398,14 @@ async function resolve(request, body) {
               continue; // next ranked candidate — no byte-wait needed
             }
           } else {
-          flowOk = await rqWaitForData(rid, infoHash, 4000, host); // fast poll: first piece within 4s or skip
+          flowOk = await rqWaitForData(rid, infoHash, byteWait, host);
           if (!flowOk) {
-            console.log(`[resolve] ${infoHash.slice(0, 10)} loaded on ${engine} but no bytes in 4s — dead source, trying next`);
-            errors.push(`${infoHash.slice(0, 10)}: no first bytes in 8s (${engine}) — skipping`);
-            try { await fetch(`http://127.0.0.1:3031/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
+            console.log(`[resolve] ${infoHash.slice(0, 10)} loaded on ${engine} but no bytes in ${byteWait / 1000}s — dead source, trying next`);
+            errors.push(`${infoHash.slice(0, 10)}: no first bytes in ${byteWait / 1000}s (${engine}) — skipping`);
+            // Delete from the engine that actually loaded it (was hard-coded to
+            // :3031, which hit Riptide even for stock rqbit on :3030).
+            const delHost = (host || "http://127.0.0.1:3030").replace(/\/$/, "");
+            try { await fetch(`${delHost}/torrents/${infoHash}/delete`, { method: "POST", signal: AbortSignal.timeout(5000) }); } catch {}
             continue; // next ranked candidate
           } else {
             console.log(`[resolve] ${infoHash.slice(0, 10)} first bytes confirmed on ${engine} (${peers.live} peers)`);

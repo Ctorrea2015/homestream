@@ -20,14 +20,14 @@ import fs from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { Readable } from "node:stream";
 import { classifyRead, computePlan, MIB } from "./priorityPlan.js";
+import { realBytesStream, openUpstream, pipeUpstream } from "./streamBytes.js";
 
 const CFG_PATH = new URL("./riptide-config.json", import.meta.url);
 const DEFAULT = { port: 3031, backend: "mock", qbUrl: "http://127.0.0.1:8080",
   qbUser: "admin", qbPass: "adminadmin",
   // Better-than-rqbit knobs
-  seederGate: true, minSeeders: 3, failoverMs: 15000, idleMs: 30 * 60 * 1000,
+  seederGate: true, minSeeders: 3, failoverMs: 15000, stallMs: 60000, idleMs: 30 * 60 * 1000,
   mockSeeders: 6,
   scrapers: [
     { host: "tracker.opentrackr.org", port: 1337 },
@@ -111,6 +111,7 @@ const sw = {
     await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/delete`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
     return {};
   },
+  async revive() { return {}; }, // swarm engine re-announces via DHT on its own
   async pause(id) {
     const t = await sw.byKey(id);
     if (t) await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/pause`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
@@ -241,6 +242,7 @@ const mock = {
     };
   },
   async onlyFiles() { return {}; },
+  async revive() { return {}; },
   async delete() { mockState.added = false; return {}; },
   async pause() { return {}; },
   async start() { return {}; },
@@ -413,6 +415,17 @@ const qbb = {
     if (t) await qb("/torrents/resume", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ hashes: t._hash }) });
     return {};
   },
+  /** Re-announce a stalled torrent to recover peers without deleting the
+   *  already-downloaded data (qB sequential downloads can freeze mid-file). */
+  async revive(id) {
+    const t = await qbb.byKey(id);
+    if (!t?._hash) return {};
+    const form = new URLSearchParams({ hashes: t._hash });
+    const hdrs = { "Content-Type": "application/x-www-form-urlencoded" };
+    await qb("/torrents/reannounce", { method: "POST", headers: hdrs, body: form }).catch(() => {});
+    await qb("/torrents/resume", { method: "POST", headers: hdrs, body: form }).catch(() => {});
+    return {};
+  },
   async streamPath(id, idx) {
     const t = await qbb.byKey(id);
     if (!t) throw new Error("no such torrent");
@@ -479,28 +492,31 @@ const BE = CFG.backend === "qb" ? qbb : CFG.backend === "swarm" ? sw : mock;
  * so players decode a dead stream, stall, and reconnect forever (Anastasia at
  * 81%). rqbit never has this problem — it serves only pieces it actually has.
  *
- * This server gives Riptide the same guarantee:
- *   - reads in 256 KB chunks;
- *   - before sending each chunk, probes the first bytes of that chunk;
- *   - if it's a hole, WAITS (polls every 250ms, up to ~40s) for the pieces;
- *   - only then writes real bytes to the client.
+ * This server gives Riptide the same guarantee (streamBytes.js):
+ *   - reads in 256 KB chunks via a backpressure-aware Readable;
+ *   - holds each chunk until it contains real (non-zero) bytes;
+ *   - if it's a sparse hole, WAITS for the pieces instead of feeding zeros.
  * Sequential downloads fill the front first, so normal playback is instant;
  * a mid-file seek just pauses briefly instead of feeding garbage.
  */
-const CHUNK = 256 * 1024;
-async function realBytesAt(fh, offset, want) {
-  const buf = Buffer.alloc(Math.min(want, 4096));
-  const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
-  return bytesRead > 0 && buf.subarray(0, bytesRead).some((b) => b !== 0);
-}
-
 function serveFile(res, file, range, method, key) {
   return fs.stat(file).then(async (st) => {
+    if (st.size === 0) return j(res, 404, { error_kind: "no such torrent", human_readable: "file not found" });
     let start = 0, end = st.size - 1;
     const m = range && /bytes=(\d*)-(\d*)/.exec(range);
-    if (m && m[1]) start = parseInt(m[1], 10);
-    if (m && m[2]) end = Math.min(parseInt(m[2], 10), st.size - 1);
-    if (isNaN(start) || start > end) start = 0;
+    if (m && m[1]) {
+      start = parseInt(m[1], 10);
+      if (start >= st.size) {
+        res.writeHead(416, { "Content-Range": `bytes */${st.size}` });
+        return res.end();
+      }
+    } else if (m && m[2]) {
+      // Suffix range "bytes=-N": last N bytes.
+      start = Math.max(0, st.size - parseInt(m[2], 10));
+    }
+    if (m && m[2] && m[1]) end = Math.min(parseInt(m[2], 10), st.size - 1);
+    if (isNaN(start)) start = 0;
+    if (isNaN(end) || start > end) end = st.size - 1;
     if (method === "GET" && key) trackPlayback(key, start, st.size);
     const ext = path.extname(file).toLowerCase();
     const ct = { ".mkv": "video/x-matroska", ".mp4": "video/mp4", ".avi": "video/x-msvideo", ".mov": "video/quicktime" }[ext] || "application/octet-stream";
@@ -509,17 +525,12 @@ function serveFile(res, file, range, method, key) {
     res.writeHead(m ? 206 : 200, headers);
     if (method === "HEAD") return res.end();
 
-    const fh = await fs.open(file, "r");
-    // Probe ONLY the start of the requested range — wait for those pieces,
-    // then hand off to a normal read stream (hand-rolling chunked writes with
-    // backpressure hung on mid-file ranges and stalled playback).
-    const deadline = Date.now() + 40_000;
-    while (Date.now() < deadline && !(await realBytesAt(fh, start, CHUNK))) {
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    try { await fh.close(); } catch {}
-    const node = fs.createReadStream(file, { start, end });
+    const node = await realBytesStream(file, start, end);
     node.on("error", () => { try { res.destroy(); } catch {} });
+    res.on("close", () => {
+      if (res.writableEnded) return;
+      try { node.destroy(); } catch {}
+    });
     node.pipe(res);
   }).catch(() => {
     // After res.writeHead() a 404/500 reply would throw ERR_HTTP_HEADERS_SENT
@@ -588,6 +599,25 @@ setInterval(async () => {
         }
       } catch {}
     }
+    // Mid-download stall recovery: a torrent can freeze at 48% with 0 B/s
+    // when sequential downloading hits a missing piece or loses its peers.
+    // Reannounce/resume to pull in fresh peers — never delete partial data.
+    try {
+      const stat = await BE.stats(id);
+      const bytes = Number(stat?.snapshot?.fetched_bytes ?? stat?.snapshot?.downloaded_and_checked_bytes ?? 0);
+      const total = Number(stat?.total_bytes ?? stat?.snapshot?.total_bytes ?? 0);
+      const finished = stat?.finished === true || (total > 0 && bytes >= total * 0.98);
+      if (!finished) {
+        if (bytes > (e.bytes || 0)) {
+          e.bytes = bytes;
+          e.progressAt = now;
+        } else if (now - (e.progressAt || e.addAt) >= CFG.stallMs && now - (e.reviveAt || 0) >= CFG.stallMs) {
+          e.reviveAt = now;
+          console.log(`[engine] stalled at ${bytes} bytes (${id.slice(0, 10)}) — reannouncing`);
+          BE.revive(id).catch(() => {});
+        }
+      }
+    } catch {}
     // Rolling cleanup (#5): idle torrents are deleted.
     if (now - e.at > CFG.idleMs) {
       console.log(`[engine] idle cleanup: deleting torrent ${id} (${Math.round((now - e.at) / 60000)}min idle)`);
@@ -695,7 +725,7 @@ http.createServer(async (req, res) => {
       if (req.method === "GET" && op === "stream" && idx !== null) {
         touch(key); // active playback — never clean this up
         // Swarm backend serves real pieces via TorrentPlayer's StreamServer;
-        // redirect directly so Riptide doesn't try to read a sparse qB file.
+        // proxy those bytes on :3031 so Riptide never reads a sparse qB file.
         if (CFG.backend === "swarm") {
           // The shim redirects to StreamServer on a random 127.0.0.1 port.
           // Never send those loopback 302s to a phone/Firestick (they'd follow
@@ -703,10 +733,9 @@ http.createServer(async (req, res) => {
           // the redirects here on the Pi and proxy the bytes out on :3031.
           const hash = String(key).toLowerCase();
           const target = `${SWARM_URL}/torrents/${encodeURIComponent(hash)}/stream/${idx}`;
-          const upstream = await fetch(target, {
-            headers: req.headers.range ? { Range: req.headers.range } : {},
-            signal: AbortSignal.timeout(30000),
-          });
+          // Timeout ONLY until upstream headers arrive: AbortSignal.timeout()
+          // would kill the body 30s in on a long-lived Range connection.
+          const upstream = await openUpstream(target, req, 30000);
           if (!upstream.ok && upstream.status !== 206) {
             const msg = await upstream.text().catch(() => "");
             return j(res, upstream.status, { error_kind: "upstream_error", human_readable: msg.slice(0, 120) });
@@ -722,11 +751,8 @@ http.createServer(async (req, res) => {
           }
           if (!headers["Content-Type"]) headers["Content-Type"] = "video/x-matroska";
           res.writeHead(upstream.status, headers);
-          if (req.method === "HEAD" || !upstream.body) return res.end();
-          const node = Readable.fromWeb(upstream.body);
-          node.on("error", () => { try { res.destroy(); } catch {} });
-          res.on("close", () => { try { node.destroy(); } catch {} });
-          node.pipe(res);
+          if (req.method === "HEAD") return res.end();
+          pipeUpstream(res, upstream);
           return;
         }
         const f = await BE.streamPath(key, idx);
