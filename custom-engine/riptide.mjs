@@ -111,7 +111,17 @@ const sw = {
     await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/delete`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
     return {};
   },
-  async revive() { return {}; }, // swarm engine re-announces via DHT on its own
+  /** Kick a stalled swarm torrent without deleting its downloaded pieces:
+   *  pause → resume re-runs TorrentPlayer's peer discovery / piece scheduler. */
+  async revive(id) {
+    const t = await sw.byKey(id);
+    if (!t) return {};
+    const base = `${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}`;
+    await fetch(`${base}/pause`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 300));
+    await fetch(`${base}/start`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
+    return {};
+  },
   async pause(id) {
     const t = await sw.byKey(id);
     if (t) await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/pause`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
@@ -613,7 +623,7 @@ setInterval(async () => {
           e.progressAt = now;
         } else if (now - (e.progressAt || e.addAt) >= CFG.stallMs && now - (e.reviveAt || 0) >= CFG.stallMs) {
           e.reviveAt = now;
-          console.log(`[engine] stalled at ${bytes} bytes (${id.slice(0, 10)}) — reannouncing`);
+          console.log(`[engine] stalled at ${bytes} bytes (${id.slice(0, 10)}, ${CFG.backend}) — reviving`);
           BE.revive(id).catch(() => {});
         }
       }
