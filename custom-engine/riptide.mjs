@@ -111,15 +111,14 @@ const sw = {
     await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/delete`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
     return {};
   },
-  /** Kick a stalled swarm torrent without deleting its downloaded pieces:
-   *  pause → resume re-runs TorrentPlayer's peer discovery / piece scheduler. */
+  /** Non-destructive revive: ensure the swarm torrent is not paused. Never
+   *  toggle pause/resume — that resets in-flight pieces on a slow swarm. */
   async revive(id) {
     const t = await sw.byKey(id);
     if (!t) return {};
-    const base = `${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}`;
-    await fetch(`${base}/pause`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
-    await new Promise((r) => setTimeout(r, 300));
-    await fetch(`${base}/start`, { method: "POST", signal: AbortSignal.timeout(10000) }).catch(() => {});
+    await fetch(`${SWARM_URL}/torrents/${encodeURIComponent(t.info_hash)}/start`, {
+      method: "POST", signal: AbortSignal.timeout(10000),
+    }).catch(() => {});
     return {};
   },
   async pause(id) {
@@ -621,8 +620,8 @@ setInterval(async () => {
         if (bytes > (e.bytes || 0)) {
           e.bytes = bytes;
           e.progressAt = now;
-        } else if (now - (e.progressAt || e.addAt) >= CFG.stallMs && now - (e.reviveAt || 0) >= CFG.stallMs) {
-          e.reviveAt = now;
+        } else if (!e.revived && now - (e.progressAt || e.addAt) >= CFG.stallMs) {
+          e.revived = true; // one attempt only — repeated toggling hurts slow swarms
           console.log(`[engine] stalled at ${bytes} bytes (${id.slice(0, 10)}, ${CFG.backend}) — reviving`);
           BE.revive(id).catch(() => {});
         }
