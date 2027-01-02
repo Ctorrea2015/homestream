@@ -365,7 +365,10 @@ async function resolve(request, body) {
           const byteWait = engine === "Riptide" ? 20000 : 4000;
           await new Promise((r) => setTimeout(r, peerGrace));
           const peers = await rqPeerCount(rid, host);
-          if (peers.live === 0) {
+          // TorrentPlayer's swarm discovers peers over DHT and frequently has
+          // 0 connected peers for >8s on a healthy cold torrent. Don't reject
+          // Riptide on peer count alone — the byte-wait below is the real test.
+          if (engine !== "Riptide" && peers.live === 0) {
             // A FINISHED torrent has 0 peers (everyone dropped off) but ALL its
             // data — that's the FASTEST possible source. Check before rejecting.
             let complete = false;
